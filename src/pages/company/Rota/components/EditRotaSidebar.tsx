@@ -261,6 +261,7 @@ export default function EditRotaSidebar({
           payload.employeeId = employee?._id;
           payload.companyId = baseRota?.companyId;
           payload.departmentId = baseRota?.departmentId;
+          payload.status = 'publish';
           const res = await axiosInstance.post(`/rota`, payload);
           const serverData = res.data?.data;
           // Normalize: keep employeeId/departmentId as plain strings
@@ -271,7 +272,7 @@ export default function EditRotaSidebar({
               typeof baseRota?.departmentId === 'object'
                 ? baseRota?.departmentId?._id
                 : baseRota?.departmentId,
-            status: 'pending'
+            status: 'publish'
           };
         }
       });

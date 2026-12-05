@@ -1016,13 +1016,6 @@ export default function CompanyRota() {
 
     const dateKey = targetDate.format('YYYY-MM-DD');
 
-    // Check if this specific date column already has any published shifts
-    const isColumnPublished = rotas.some(
-      (r) =>
-        moment(r.startDate).format('YYYY-MM-DD') === dateKey &&
-        r.status === 'publish'
-    );
-
     try {
       const promises = copiedRotas.map((rota) => {
         const payload = {
@@ -1032,9 +1025,7 @@ export default function CompanyRota() {
           departmentId: targetDeptId,
           startDate: dateKey,
           endDate: dateKey,
-          // Requirement: If column is published, paste as published
-          // status: isColumnPublished ? 'publish' : 'pending'
-          status: 'pending'
+          status: 'publish'
         };
         return axiosInstance.post('/rota', payload);
       });
@@ -1045,7 +1036,6 @@ export default function CompanyRota() {
       handleAddRotaSuccess(newRotas);
       toast({
         title: `Rota Pasted`
-        // description: `Status: ${isColumnPublished ? 'Published' : 'Pending'}`
       });
     } catch (error) {
       toast({ title: 'Failed to paste shifts', variant: 'destructive' });
@@ -1654,6 +1644,12 @@ const handleUpdateRotaSuccess = (updatedRota: any) => {
               >
                 <File className="h-4 w-4" /> Report
               </Button>
+              <Button
+                onClick={() => setIsAddRotaOpen(true)}
+                className="h-9 gap-2"
+              >
+                <Plus className="h-4 w-4" /> Create Rota
+              </Button>
               {/* <div className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5">
                 <span className="text-xs font-semibold text-amber-700">
                   Pending Rota
@@ -1876,7 +1872,7 @@ const handleUpdateRotaSuccess = (updatedRota: any) => {
         )}
 
         {/* Dialogs */}
-        {/* <CreateRotaDialog
+        <CreateRotaDialog
           isOpen={isCreateOpen}
           onClose={() => setIsCreateOpen(false)}
           employee={selectedContext.employee}
@@ -1887,7 +1883,7 @@ const handleUpdateRotaSuccess = (updatedRota: any) => {
           departments={departments}
           preselectedDepartmentId={selectedContext.departmentId}
           publishedDates={publishedDates}
-        /> */}
+        />
         <EditRotaSidebar
           isOpen={isEditOpen}
           onClose={() => setIsEditOpen(false)}

@@ -250,6 +250,7 @@ export default function AddRotaDialog({
           endDate: startDate,
           leaveType: values.leaveType,
           shiftName: values.leaveType,
+          status: 'publish'
         };
         const response = await axiosInstance.post('/rota', payload);
         toast({ title: 'Rota created successfully' });
@@ -277,6 +278,7 @@ export default function AddRotaDialog({
             startTime: shift.startTime,
             endTime: shift.endTime,
             color: values.color,
+            status: 'publish'
           };
           const response = await axiosInstance.post('/rota', payload);
           results.push(response.data.data);

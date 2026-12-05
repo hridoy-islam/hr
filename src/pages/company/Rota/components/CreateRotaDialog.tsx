@@ -171,9 +171,6 @@ export default function CreateRotaDialog({
       return;
     }
 
-    // --- NEW: Check if the date is already published ---
-    const isPublished = publishedDates?.has(startDate);
-    const extraPayload = isPublished ? { status: 'publish' } : {};
 
     try {
       if (!isStandardShift) {
@@ -187,6 +184,7 @@ export default function CreateRotaDialog({
           leaveType: values.leaveType,
           shiftName: values.leaveType,
           departmentId,
+          status: 'publish'
         };
         const response = await axiosInstance.post('/rota', payload);
         toast({ title: 'Shift created successfully' });
@@ -215,6 +213,7 @@ export default function CreateRotaDialog({
             endTime: shift.endTime,
             color: values.color,
             departmentId,
+            status: 'publish'
           };
           const response = await axiosInstance.post('/rota', payload);
           results.push(response.data.data);
