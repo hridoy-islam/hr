@@ -553,7 +553,8 @@ const UnscheduleAttendancePage = () => {
         clockIn: payloadClockIn,
         clockOut: payloadClockOut,
         actionUserId: user?._id,
-        ...(editForm.rotaId ? { rotaId: editForm.rotaId } : {}),
+        // Send null when the shift was cleared so the server removes it
+        rotaId: editForm.rotaId || null,
         ...(employeeId ? { employeeId } : {})
       });
 
@@ -1539,7 +1540,13 @@ const TableSection = ({
                         menuPortalTarget={document.body}
                         styles={{
                           menuPortal: (base) => ({ ...base, zIndex: 9999 }),
-                          option: (base) => ({ ...base, fontSize: '11px', padding: '4px 8px' }),
+                          // Dropdown list is wider than the cell so shift names fit
+                          menu: (base) => ({
+                            ...base,
+                            width: 'max-content',
+                            minWidth: '400px'
+                          }),
+                          option: (base) => ({ ...base, fontSize: '14px', padding: '8px 12px' }),
                           control: (base) => ({
                             ...base,
                             minHeight: '32px',

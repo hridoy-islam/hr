@@ -1646,7 +1646,7 @@ const handleUpdateRotaSuccess = (updatedRota: any) => {
               </Button>
               <Button
                 onClick={() => setIsAddRotaOpen(true)}
-                className="h-9 gap-2"
+                className="h-9 gap-2 border-none bg-blue-600 text-white hover:bg-blue-700"
               >
                 <Plus className="h-4 w-4" /> Create Rota
               </Button>

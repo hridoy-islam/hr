@@ -26,7 +26,7 @@ import {
   SheetTitle,
   SheetTrigger
 } from '@/components/ui/sheet';
-import { Calendar, CalendarDays, Users, CheckCircle, Upload, FileText } from 'lucide-react';
+import { Calendar, CalendarDays, Users, CheckCircle, Upload, FileText, Trash2 } from 'lucide-react';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import ReactSelect from 'react-select';
@@ -37,6 +37,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import moment from '@/lib/moment-setup';
 import { useParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { cn } from '@/lib/utils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -159,6 +160,7 @@ const HolidayPage: React.FC = () => {
 
   const { toast } = useToast();
   const { id: companyId, eid } = useParams();
+  const user = useSelector((state: any) => state.auth?.user) || null;
   const [holidays, setHolidays] = useState<any[]>([]);
 
   // Aligning state exactly with DB schema and adding hoursPerDay
@@ -461,15 +463,9 @@ const HolidayPage: React.FC = () => {
 
       setLeaveDays(daysArr);
 
-      if (isHoliday) {
-        setCalculatedHours(String(totalHrs));
-        if (leaveAllowance.hoursPerDay > 0) {
-          setCalculatedDays(String(parseFloat((totalHrs / leaveAllowance.hoursPerDay).toFixed(2))));
-        }
-      } else {
-        setCalculatedDays(String(totalDaysCount)); // ← actual day count, not '0'
-        setCalculatedHours('0');
-      }
+      // Days is always a whole number: the count of leave days
+      setCalculatedDays(String(totalDaysCount));
+      setCalculatedHours(isHoliday ? String(totalHrs) : '0');
     } else {
       setLeaveDays([]);
       setCalculatedDays('');
@@ -501,17 +497,36 @@ const HolidayPage: React.FC = () => {
     }, 0);
 
     setCalculatedHours(String(totalHrs));
+    setCalculatedDays(String(updatedDays.length));
     setFormErrors((prev) => ({ ...prev, totalHours: undefined }));
+  };
+
+  // Drop one day from the request; dates, days and hours follow the days left
+  const handleRemoveLeaveDay = (index: number) => {
+    if (leaveDays.length <= 1) return;
+    const updatedDays = leaveDays.filter((_, i) => i !== index);
+    setLeaveDays(updatedDays);
+
+    const times = updatedDays.map((d) => new Date(d.leaveDate).getTime());
+    setStartDate(new Date(Math.min(...times)));
+    setEndDate(new Date(Math.max(...times)));
+
+    if (selectedType === 'holiday') {
+      const totalHrs = updatedDays.reduce((acc, curr) => {
+        const d = parseFloat(String(curr.duration));
+        return acc + (isNaN(d) ? 0 : d);
+      }, 0);
+      setCalculatedHours(String(totalHrs));
+    }
+    setCalculatedDays(String(updatedDays.length));
+    clearError('totalDays');
+    clearError('totalHours');
   };
 
   // ── Handlers for Manual Totals Override (Days & Hours) ──
   const handleDaysChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let value = e.target.value;
-
-    if (value.includes('.')) {
-      const [whole, decimal] = value.split('.');
-      if (decimal.length > 2) value = `${whole}.${decimal.slice(0, 2)}`;
-    }
+    // Whole days only: keep the part before any decimal point
+    const value = e.target.value.split(/[.,]/)[0].replace(/[^0-9]/g, '');
 
     setCalculatedDays(value);
     clearError('totalDays');
@@ -585,6 +600,7 @@ const HolidayPage: React.FC = () => {
     }
 
     if (leaveDays.length > 0) {
+      setCalculatedDays(String(leaveDays.length));
       const hrsPerDay = parsedHours / leaveDays.length;
       setLeaveDays(leaveDays.map((day) => ({
         ...day,
@@ -809,7 +825,8 @@ const HolidayPage: React.FC = () => {
         leaveDays: dbLeaveDays, 
         documents: uploadedFiles.map(f => f.url),
         status: 'pending',
-        title: title || `${selectedType} Request`
+        title: title || `${selectedType} Request`,
+        actionUserId: user?._id
       });
 
       toast({ title: 'Leave request submitted successfully!' });
@@ -890,283 +907,273 @@ const HolidayPage: React.FC = () => {
                       <Button className="w-full sm:w-auto">Create Leave Request</Button>
                     </SheetTrigger>
 
-                    <SheetContent className="w-full sm:max-w-[750px] overflow-y-auto max-h-screen">
-                      <SheetHeader className="mb-4">
-                        <SheetTitle className="flex items-center gap-2">
-                          <CheckCircle className="h-5 w-5 text-theme" />
-                          Submit Leave Request
+                    <SheetContent className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[760px]">
+                      {/* Header */}
+                      <SheetHeader className="space-y-1 border-b border-gray-200 px-6 py-5 text-left">
+                        <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-black">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-theme/10">
+                            <Calendar className="h-4 w-4 text-theme" />
+                          </span>
+                          New Leave Request
                         </SheetTitle>
+                        <p className="text-sm text-black">
+                          Pick the dates, then adjust or remove individual days.
+                        </p>
                       </SheetHeader>
 
-                      <div className="space-y-4 max-h-screen pb-6">
-                        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                          {/* Holiday Year */}
-                          <div className="w-full">
-                            <Label htmlFor="holiday-year" className="mb-1 block">Holiday Year</Label>
-                            <ShadcnSelect
-                              value={selectedYear}
-                              onValueChange={(val) => {
-                                setSelectedYear(val);
-                                clearError('holidayYear');
-                              }}
-                            >
-                              <SelectTrigger
-                                id="holiday-year"
-                                className={`h-[38px] w-full ${
-                                  formErrors.holidayYear ? 'border-red-500' : ''
-                                }`}
+                      {/* Body */}
+                      <div className="flex-1 space-y-8 overflow-y-auto px-6 py-6">
+                        {/* Section: request details */}
+                        <section className="space-y-4">
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-black">
+                            Request Details
+                          </h3>
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <Label htmlFor="holiday-year" className="text-sm font-medium text-black">
+                                Holiday Year
+                              </Label>
+                              <ShadcnSelect
+                                value={selectedYear}
+                                onValueChange={(val) => {
+                                  setSelectedYear(val);
+                                  clearError('holidayYear');
+                                }}
                               >
-                                <SelectValue placeholder="Select year" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {holidayYears.map((year) => (
-                                  <SelectItem key={year} value={year}>
-                                    {year}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </ShadcnSelect>
-                            {formErrors.holidayYear && (
-                              <p className="mt-1 text-xs text-red-500">
-                                {formErrors.holidayYear}
-                              </p>
-                            )}
-                          </div>
-
-                          {/* Holiday Type */}
-                          <div className="w-full">
-                            <Label htmlFor="type" className="mb-1 block">
-                              Holiday Type
-                            </Label>
-                            <ReactSelect
-                              inputId="type"
-                              options={leaveTypeOptions}
-                              value={
-                                leaveTypeOptions.find(
-                                  (opt) => opt.value === selectedType
-                                ) || null
-                              }
-                              onChange={(option) => {
-                                const newType = option?.value || '';
-                                setSelectedType(newType);
-                                clearError('holidayType');
-                                calculateLeaveData(
-                                  startDate,
-                                  endDate,
-                                  newType
-                                );
-                              }}
-                              placeholder="Select type"
-                              className="react-select-container w-full"
-                              classNamePrefix="react-select "
-                              styles={{
-                                control: (base) => ({
-                                  ...base,
-                                  minHeight: '38px',
-                                  height: '38px',
-                                  borderColor: formErrors.holidayType
-                                    ? '#ef4444'
-                                    : base.borderColor,
-                                  '&:hover': {
-                                    borderColor: formErrors.holidayType
-                                      ? '#ef4444'
-                                      : base.borderColor
-                                  }
-                                })
-                              }}
-                            />
-                            {formErrors.holidayType && (
-                              <p className="mt-1 text-xs text-red-500">
-                                {formErrors.holidayType}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Date Range Picker */}
-                        <div className="flex flex-col gap-1 py-2 w-full">
-                          <Label>Leave Period (DD-MM-YYYY)</Label>
-                          <DatePicker
-                            selectsRange
-                            startDate={startDate}
-                            endDate={endDate}
-                            onChange={(dates) => {
-                              const [start, end] = dates;
-                              const safeStart = start
-                                ? new Date(
-                                    start.getFullYear(),
-                                    start.getMonth(),
-                                    start.getDate(),
-                                    12,
-                                    0,
-                                    0
-                                  )
-                                : undefined;
-                              const safeEnd = end
-                                ? new Date(
-                                    end.getFullYear(),
-                                    end.getMonth(),
-                                    end.getDate(),
-                                    12,
-                                    0,
-                                    0
-                                  )
-                                : undefined;
-
-                              setStartDate(safeStart);
-                              setEndDate(safeEnd);
-                              clearError('dateRange');
-                              calculateLeaveData(
-                                safeStart,
-                                safeEnd,
-                                selectedType
-                              );
-                            }}
-                            isClearable
-                            placeholderText="Select start and end date"
-                            className={`w-full rounded border h-[38px] px-3 py-2 ${
-                              formErrors.dateRange ? 'border-red-500' : 'border-gray-300'
-                            }`}
-                            dateFormat="dd-MM-yyyy"
-                          />
-                          {formErrors.dateRange && (
-                            <p className="mt-1 text-xs text-red-500">
-                              {formErrors.dateRange}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Reason */}
-                        <div className="w-full">
-                          <Label htmlFor="create-reason">Reason</Label>
-                          <Textarea
-                            id="create-reason"
-                            placeholder="Enter reason for leave"
-                            value={reason}
-                            onChange={(e) => {
-                              setReason(e.target.value);
-                              clearError('reason');
-                            }}
-                            className={`w-full border-gray-300 ${
-                              formErrors.reason ? 'border-red-500' : ''
-                            }`}
-                          />
-                          {formErrors.reason && (
-                            <p className="mt-1 text-xs text-red-500">
-                              {formErrors.reason}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* 🚀 Conditional Render based on Selected Type */}
-                        {selectedType && (
-                          <div className="space-y-4">
-                            {(selectedType === 'holiday') &&
-                              leaveDays.length > 0 && (
-                                <>
-                                  <Label className="block w-full pt-2 text-sm font-semibold text-gray-700">
-                                    Daily Duration Breakdown
-                                  </Label>
-                                  <div className="grid max-h-72 grid-cols-2 gap-3 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50/50 p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                                    {leaveDays.map((day, idx) => (
-                                      <div
-                                        key={idx}
-                                        className="flex flex-col items-center justify-center rounded-md border border-theme/50 bg-white p-3 shadow-sm"
-                                      >
-                                        <span className="mb-2 items-center text-center text-[13px] font-bold text-black">
-                                          {moment(day.leaveDate).format(
-                                            'DD MMM, YYYY'
-                                          )}
-                                          <br />
-                                          {moment(day.leaveDate).format('dddd')}
-                                        </span>
-                                        <div className="flex w-full items-center justify-center gap-1.5">
-                                          <Input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            max="24"
-                                            className="h-8 w-full max-w-[100px] text-center border-orange-600 text-sm"
-                                            value={day.duration}
-                                            onChange={(e) =>
-                                              handleDayDurationChange(
-                                                idx,
-                                                e.target.value
-                                              )
-                                            }
-                                          />
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </>
+                                <SelectTrigger
+                                  id="holiday-year"
+                                  className={`h-10 w-full ${formErrors.holidayYear ? 'border-red-500' : ''}`}
+                                >
+                                  <SelectValue placeholder="Select year" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {holidayYears.map((year) => (
+                                    <SelectItem key={year} value={year}>
+                                      {year}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </ShadcnSelect>
+                              {formErrors.holidayYear && (
+                                <p className="text-xs text-red-500">{formErrors.holidayYear}</p>
                               )}
+                            </div>
 
-                            <div
-                              className="grid grid-cols-1 gap-4 sm:grid-cols-2 mt-4"
-                            >
-                              <div className="space-y-1 w-full">
-                                <Label htmlFor="duration-days">
-                                  {selectedType === 'holiday'
-                                    ? 'Holiday Duration (Days)'
-                                    : 'Duration (Days)'}
+                            <div className="space-y-1.5">
+                              <Label htmlFor="type" className="text-sm font-medium text-black">
+                                Leave Type
+                              </Label>
+                              <ReactSelect
+                                inputId="type"
+                                options={leaveTypeOptions}
+                                value={leaveTypeOptions.find((opt) => opt.value === selectedType) || null}
+                                onChange={(option) => {
+                                  const newType = option?.value || '';
+                                  setSelectedType(newType);
+                                  clearError('holidayType');
+                                  calculateLeaveData(startDate, endDate, newType);
+                                }}
+                                placeholder="Select type"
+                                styles={{
+                                  control: (base) => ({
+                                    ...base,
+                                    minHeight: '40px',
+                                    borderRadius: '6px',
+                                    fontSize: '14px',
+                                    borderColor: formErrors.holidayType ? '#ef4444' : base.borderColor
+                                  }),
+                                  menu: (base) => ({ ...base, zIndex: 9999 })
+                                }}
+                              />
+                              {formErrors.holidayType && (
+                                <p className="text-xs text-red-500">{formErrors.holidayType}</p>
+                              )}
+                            </div>
+
+                            <div className="space-y-1.5 sm:col-span-2">
+                              <Label className="text-sm font-medium text-black">Leave Period</Label>
+                              <DatePicker
+                                selectsRange
+                                startDate={startDate}
+                                endDate={endDate}
+                                onChange={(dates) => {
+                                  const [start, end] = dates;
+                                  const safeStart = start
+                                    ? new Date(start.getFullYear(), start.getMonth(), start.getDate(), 12, 0, 0)
+                                    : undefined;
+                                  const safeEnd = end
+                                    ? new Date(end.getFullYear(), end.getMonth(), end.getDate(), 12, 0, 0)
+                                    : undefined;
+                                  setStartDate(safeStart);
+                                  setEndDate(safeEnd);
+                                  clearError('dateRange');
+                                  calculateLeaveData(safeStart, safeEnd, selectedType);
+                                }}
+                                isClearable
+                                placeholderText="DD-MM-YYYY – DD-MM-YYYY"
+                                className={`h-10 w-full rounded-md border px-3 text-sm focus:border-theme focus:outline-none focus:ring-1 focus:ring-theme ${
+                                  formErrors.dateRange ? 'border-red-500' : 'border-gray-300'
+                                }`}
+                                wrapperClassName="w-full"
+                                dateFormat="dd-MM-yyyy"
+                              />
+                              {formErrors.dateRange && (
+                                <p className="text-xs text-red-500">{formErrors.dateRange}</p>
+                              )}
+                            </div>
+                          </div>
+                        </section>
+
+                        {/* Section: leave days */}
+                        {selectedType && leaveDays.length > 0 && (
+                          <section className="space-y-4">
+                            <div>
+                              <h3 className="text-xs font-semibold uppercase tracking-wider text-black">
+                                Leave Days
+                              </h3>
+                              <p className="mt-1 text-sm text-black">
+                                {leaveDays.length} day{leaveDays.length === 1 ? '' : 's'}
+                                {selectedType === 'holiday' &&
+                                  ` · ${Number(calculatedHours) || 0}h in total`}
+                                {leaveDays.length > 1 && ' · remove any day you don’t need'}
+                              </p>
+                            </div>
+
+                            <div className="grid max-h-80 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
+                              {leaveDays.map((day, idx) => (
+                                <div
+                                  key={moment(day.leaveDate).format('YYYY-MM-DD')}
+                                  className="relative rounded-lg border border-gray-200 bg-white p-3 transition-colors hover:border-theme/60"
+                                >
+                                  {leaveDays.length > 1 && (
+                                    <button
+                                      type="button"
+                                      title="Remove this day"
+                                      onClick={() => handleRemoveLeaveDay(idx)}
+                                      className="absolute right-2 top-2 rounded-md p-1 text-red-500 transition-colors hover:bg-red-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  <p className="text-[11px] font-semibold uppercase tracking-wide text-theme">
+                                    {moment(day.leaveDate).format('ddd')}
+                                  </p>
+                                  <p className="text-sm font-semibold text-black">
+                                    {moment(day.leaveDate).format('DD MMM YYYY')}
+                                  </p>
+                                  <div className="mt-2">
+                                    {selectedType === 'holiday' ? (
+                                      <div className="flex items-center gap-1.5">
+                                        <Input
+                                          type="number"
+                                          step="0.5"
+                                          min="0"
+                                          max="24"
+                                          className="h-8 w-20 text-center text-sm font-semibold"
+                                          value={day.duration}
+                                          onChange={(e) => handleDayDurationChange(idx, e.target.value)}
+                                        />
+                                        <span className="text-xs text-black">hours</span>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-block rounded bg-theme/10 px-2 py-0.5 text-xs font-medium text-theme">
+                                        Full day
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
+                        )}
+
+                        {/* Section: duration */}
+                        {selectedType && (
+                          <section className="space-y-4">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-black">
+                              Duration
+                            </h3>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                              <div className="space-y-1.5">
+                                <Label htmlFor="duration-days" className="text-sm font-medium text-black">
+                                  Days
                                 </Label>
                                 <Input
                                   id="duration-days"
                                   type="number"
                                   min="1"
-                                  step="0.01"
+                                  step="1"
                                   value={calculatedDays}
                                   onChange={handleDaysChange}
                                   placeholder="e.g. 2"
-                                  className={`w-full bg-white ${
-                                    formErrors.totalDays ? 'border-red-500' : ''
-                                  }`}
+                                  className={`h-10 ${formErrors.totalDays ? 'border-red-500' : ''}`}
                                 />
                                 {formErrors.totalDays && (
-                                  <p className="text-xs text-red-500">
-                                    {formErrors.totalDays}
-                                  </p>
+                                  <p className="text-xs text-red-500">{formErrors.totalDays}</p>
                                 )}
                               </div>
-
                               {selectedType === 'holiday' && (
-                                <div className="space-y-1 w-full">
-                                  <Label htmlFor="duration-hours">
-                                    Duration (Hours)
+                                <div className="space-y-1.5">
+                                  <Label htmlFor="duration-hours" className="text-sm font-medium text-black">
+                                    Hours
                                   </Label>
                                   <Input
                                     id="duration-hours"
                                     type="number"
                                     min="1"
-                                    step="0.01"
+                                    step="0.5"
                                     value={calculatedHours}
                                     onChange={handleHoursChange}
                                     placeholder="e.g. 16"
-                                    className={`w-full bg-white ${
-                                      formErrors.totalHours ? 'border-red-500' : ''
-                                    }`}
+                                    className={`h-10 ${formErrors.totalHours ? 'border-red-500' : ''}`}
                                   />
                                   {formErrors.totalHours && (
-                                  <p className="text-xs text-red-500">
-                                    {formErrors.totalHours}
-                                  </p>
-                                )}
+                                    <p className="text-xs text-red-500">{formErrors.totalHours}</p>
+                                  )}
                                 </div>
                               )}
                             </div>
-
-                            {/* 🚀 Required Upload For Sick Leave */}
-                            {selectedType === 'sick' && <UploadSection />}
-                          </div>
+                          </section>
                         )}
 
+                        {/* Section: notes */}
+                        <section className="space-y-4">
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-black">
+                            Notes
+                          </h3>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="create-reason" className="text-sm font-medium text-black">
+                              Reason
+                            </Label>
+                            <Textarea
+                              id="create-reason"
+                              placeholder="Reason for leave (optional)"
+                              value={reason}
+                              onChange={(e) => {
+                                setReason(e.target.value);
+                                clearError('reason');
+                              }}
+                              className={`min-h-[90px] resize-none ${formErrors.reason ? 'border-red-500' : ''}`}
+                            />
+                            {formErrors.reason && (
+                              <p className="text-xs text-red-500">{formErrors.reason}</p>
+                            )}
+                          </div>
+                          {selectedType === 'sick' && <UploadSection />}
+                        </section>
+                      </div>
+
+                      {/* Footer */}
+                      <div className="flex items-center justify-end gap-3 border-t border-gray-200 bg-white px-6 py-4">
                         <Button
-                          onClick={handleSubmitRequest}
-                          className="mt-6 w-full bg-theme text-white hover:bg-theme/90"
-                          disabled={isSubmitting || isUploading}
+                          variant="outline"
+                          onClick={() => setIsDrawerOpen(false)}
+                          disabled={isSubmitting}
                         >
-                          <Calendar className="mr-2 h-4 w-4" />
+                          Cancel
+                        </Button>
+                        <Button onClick={handleSubmitRequest} disabled={isSubmitting || isUploading}>
+                          <CheckCircle className="mr-2 h-4 w-4" />
                           {isSubmitting ? 'Submitting...' : 'Submit Request'}
                         </Button>
                       </div>

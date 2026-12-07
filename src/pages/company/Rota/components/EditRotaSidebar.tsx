@@ -132,6 +132,27 @@ export default function EditRotaSidebar({
 
   const watchLeaveType = form.watch('leaveType');
   const isStandard = !watchLeaveType;
+  const watchSlots = form.watch('slots');
+
+  // AL duration from the slots' start/end time: "0" when no times, else HH:mm
+  const alDuration = (() => {
+    let minutes = 0;
+    let hasTime = false;
+    (watchSlots || []).forEach((slot: any) => {
+      if (!slot?.startTime || !slot?.endTime) return;
+      const start = moment(slot.startTime, 'HH:mm', true);
+      const end = moment(slot.endTime, 'HH:mm', true);
+      if (!start.isValid() || !end.isValid()) return;
+      let diff = end.diff(start, 'minutes');
+      if (diff <= 0) diff += 24 * 60; // overnight
+      minutes += diff;
+      hasTime = true;
+    });
+    if (!hasTime) return '0';
+    const h = String(Math.floor(minutes / 60)).padStart(2, '0');
+    const m = String(minutes % 60).padStart(2, '0');
+    return `${h}:${m}`;
+  })();
 
   // 🚀 Lock UI if the shift is an auto-generated AL or DO
   const isLeaveGenerated = watchLeaveType === 'AL' || watchLeaveType === 'S';
@@ -464,7 +485,7 @@ export default function EditRotaSidebar({
 
                     <Input
                       readOnly
-                      value={`${fields.length * 8}`} // Assuming standard 8 hours per day
+                      value={alDuration}
                       className="mt-2 h-10 w-32 cursor-not-allowed bg-gray-100 font-medium text-gray-500"
                     />
                   </div>

@@ -113,6 +113,7 @@ import CompanyDocusignDetailsPage from '@/pages/company/companyDocusignDetails';
 import StaffRequestDocumentPage from '@/pages/staff/requestDocument';
 import SignatureDocumentDetail from '@/pages/company/SignatureDoc/DetailDocument';
 import LeaveReportPage from '@/pages/company/LeaveApproval/LeaveReport';
+import LeaveDetailsPage from '@/pages/company/LeaveApproval/LeaveDetails';
 import CompanyLeaveCalendarPage from '@/pages/company/leave-calendar';
 import CompanyPayRoll from '@/pages/company/Payroll';
 import BatchPayrollDetails from '@/pages/company/Payroll/batch-payroll';
@@ -381,6 +382,7 @@ export default function AppRouter() {
         { path: 'employee-matrix', element: <EmployeeMatrixPage /> },
         { path: 'leave-approval', element: <CompanyLeaveApprovalPage /> },
         { path: 'leave-approval/leave-report', element: <LeaveReportPage /> },
+        { path: 'leave-approval/:leaveId', element: <LeaveDetailsPage /> },
         { path: 'attendance-account', element: <AttendanceAccountPage /> },
         { path: 'service-user', element: <ServiceUserPage /> },
         { path: 'service-user/:sid', element: <ServiceUserDetailsPage /> },
