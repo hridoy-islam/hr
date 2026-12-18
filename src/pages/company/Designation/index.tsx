@@ -4,13 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -32,6 +29,40 @@ type Designation = {
   permissions: Permission;
 };
 
+interface TableMeta {
+  handleEdit: (item: Designation) => void;
+}
+
+const columnHelper = createGridColumnHelper<Designation, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((d) => d.title, { id: 'title', meta: { sortKey: 'title' }, header: 'Title' }),
+  columnHelper.accessor((d) => d.description, {
+    id: 'description',
+    meta: { sortKey: 'description' },
+    header: 'Description',
+    cell: ({ row: { original: d } }) => d.description || '—'
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: d }, table }) => {
+      const { handleEdit } = table.options.meta!;
+
+      return (
+        <Button
+          className="border-none bg-theme text-white hover:bg-theme/90"
+          size="sm"
+          onClick={() => handleEdit(d)}
+        >
+          Edit
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function Designation() {
   const [designation, setDesignation] = useState<Designation[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -39,6 +70,12 @@ export default function Designation() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(10);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const user = useSelector((state: any) => state.auth.user);
   const { id } = useParams();
@@ -49,6 +86,7 @@ export default function Designation() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -63,8 +101,8 @@ export default function Designation() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     setCurrentPage(1);
@@ -126,34 +164,13 @@ export default function Designation() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Title</TableHead>
-                <TableHead>Description</TableHead>
-
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {designation.map((d) => (
-                <TableRow key={d._id}>
-                  <TableCell>{d.title}</TableCell>
-                  <TableCell>{d.description || '—'}</TableCell>
-
-                  <TableCell className="text-right">
-                    <Button
-                      className="border-none bg-theme text-white hover:bg-theme/90"
-                      size="sm"
-                      onClick={() => handleEdit(d)}
-                    >
-                      Edit
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={designation}
+            serverSort={serverSort}
+            meta={{ handleEdit }}
+            getRowId={(d) => d._id}
+          />
         )}
         {totalPages > 1 && (
           <>

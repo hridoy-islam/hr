@@ -2,13 +2,10 @@ import { useEffect, useState } from 'react';
 import { MapPin, Pen, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +25,51 @@ import { useSelector } from 'react-redux';
 import { BranchDialog } from './components/BranchDialog';
 import { useParams } from 'react-router-dom';
 
+interface TableMeta {
+  handleEdit: (branch: any) => void;
+  setDeleteId: React.Dispatch<React.SetStateAction<string | null>>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((branch) => branch.branchName, {
+    id: 'branchName',
+    header: 'Branch Name',
+    meta: { sortKey: 'branchName', cellClassName: 'font-medium' }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: branch }, table }) => {
+      const { handleEdit, setDeleteId } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button
+            size="icon"
+            onClick={() => handleEdit(branch)}
+            className="h-8 w-8"
+          >
+            <Pen className="h-4 w-4" />
+          </Button>
+
+          {/* 2. Open Dialog on Click */}
+          <Button
+            size="icon"
+            variant="destructive"
+            onClick={() => setDeleteId(branch._id)}
+            className="h-8 w-8"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right' }
+  })
+]);
+
 export default function CompanyBranch() {
   const [branches, setBranches] = useState<any>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -42,6 +84,12 @@ export default function CompanyBranch() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const {id} = useParams()
   const user = useSelector((state: any) => state.auth.user);
@@ -53,6 +101,7 @@ export default function CompanyBranch() {
         params: {
           page,
           limit: entriesPerPage,
+          sort,
           companyId: id,
           ...(searchTerm ? { searchTerm } : {})
         }
@@ -126,8 +175,8 @@ export default function CompanyBranch() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -178,43 +227,13 @@ export default function CompanyBranch() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Branch Name</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {branches.map((branch) => (
-                <TableRow key={branch._id}>
-                  <TableCell className="font-medium">{branch.branchName}</TableCell>
-
-                  <TableCell>
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button
-                        size="icon"
-                        onClick={() => handleEdit(branch)}
-                        className="h-8 w-8"
-                      >
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                      
-                      {/* 2. Open Dialog on Click */}
-                      <Button
-                        size="icon"
-                        variant="destructive"
-                        onClick={() => setDeleteId(branch._id)}
-                        className="h-8 w-8"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={branches}
+            serverSort={serverSort}
+            meta={{ handleEdit, setDeleteId }}
+            getRowId={(branch) => branch._id}
+          />
         )}
 
         {totalPages > 1 && (

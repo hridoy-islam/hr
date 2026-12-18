@@ -18,13 +18,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import { useToast } from '@/components/ui/use-toast';
 import axiosInstance from '@/lib/axios';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -57,6 +54,158 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 
+interface TableMeta {
+  navigate: any;
+  id: string | undefined;
+  handleStatusChange: (
+    applicantId: string,
+    currentStatus: string
+  ) => Promise<void>;
+  handleDelete: (applicantId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((app) => `${app.firstName ?? ''} ${app.lastName ?? ''}`.trim(), {
+    id: 'name',
+    header: 'Name',
+    cell: ({ row: { original: app } }) => (
+      <>
+        {app.firstName} {app.lastName}
+        {(app.status === 'hired' || app.status === 'rejected') && (
+          <Badge
+            className={`ml-2 ${app.status === 'hired' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}
+          >
+            {app.status === 'hired' ? 'Hired' : 'Rejected'}
+          </Badge>
+        )}
+      </>
+    ),
+    meta: {
+      sortKey: 'firstName,lastName',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: app }, table }) => {
+        const { navigate, id } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((app) => app.email, {
+    id: 'email',
+    header: 'Email',
+    meta: {
+      sortKey: 'email',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: app }, table }) => {
+        const { navigate, id } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((app) => app.position, {
+    id: 'position',
+    header: 'Position',
+    meta: {
+      sortKey: 'position',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: app }, table }) => {
+        const { navigate, id } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((app) => app.employmentType, {
+    id: 'employmentType',
+    header: 'Employment Type',
+    meta: {
+      sortKey: 'employmentType',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: app }, table }) => {
+        const { navigate, id } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: app }, table }) => {
+      const { handleStatusChange, navigate, id, handleDelete } =
+        table.options.meta!;
+
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon">
+              <MoreVertical className="h-5 w-5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="border-gray-200 bg-white text-black"
+          >
+            <DropdownMenuItem
+              onClick={() => handleStatusChange(app._id, app.status)}
+              className="cursor-pointer hover:bg-theme hover:text-white"
+            >
+              <CheckCircle className="mr-2 h-4 w-4" />
+              {app.status === 'shortlisted'
+                ? 'Remove from Shortlisted'
+                : 'Make Shortlisted'}
+            </DropdownMenuItem>
+            {app.status !== 'hired' && (
+              <DropdownMenuItem
+                onClick={() =>
+                  navigate(
+                    `/company/${id}/vacancy/recruit-applicant/${app._id}`,
+                    { state: { applicant: app } }
+                  )
+                }
+                className="cursor-pointer hover:bg-theme hover:text-white"
+              >
+                <UserRoundPlus className="mr-2 h-4 w-4" />
+                Recruit Applicant
+              </DropdownMenuItem>
+            )}
+            {app.status !== 'hired' && (
+              <DropdownMenuItem
+                onClick={() => {
+                  handleDelete(app._id);
+                }}
+                className="cursor-pointer text-destructive hover:bg-red-700 hover:text-white"
+              >
+                <UserX className="mr-2 h-4 w-4" />
+                Reject
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right',
+      cellClassName: 'flex flex-row items-end justify-end gap-2 text-right'
+    }
+  })
+]);
+
 export default function ViewApplicant() {
   const [applicants, setApplicants] = useState<any[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -65,6 +214,12 @@ export default function ViewApplicant() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedToReject, setSelectedToReject] = useState<string | null>(null);
   const rejectButtonRef = useRef<HTMLButtonElement>(null); // For focus restoration
@@ -86,16 +241,21 @@ export default function ViewApplicant() {
           params: {
             page,
             limit: entriesPerPage,
+            sort,
             ...(searchTerm ? { searchTerm } : {})
           }
         }
       );
-      const sorted = response.data.data.result.sort(
-        (a: any, b: any) =>
-          (b.status === 'shortlisted' ? 1 : 0) -
-          (a.status === 'shortlisted' ? 1 : 0)
-      );
-      setApplicants(sorted);
+      const { result } = response.data.data;
+      // Shortlisted first, unless the user sorts by a column
+      if (!sort) {
+        result.sort(
+          (a: any, b: any) =>
+            (b.status === 'shortlisted' ? 1 : 0) -
+            (a.status === 'shortlisted' ? 1 : 0)
+        );
+      }
+      setApplicants(result);
       setTotalPages(response.data.data.meta.totalPage);
     } catch (error) {
       console.error('Error fetching applicants:', error);
@@ -165,9 +325,9 @@ export default function ViewApplicant() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
+    fetchData(currentPage, entriesPerPage, searchTerm);
     fetchVacancyDetails();
-  }, [currentPage, entriesPerPage]);
+  }, [currentPage, entriesPerPage, sort]);
 
   return (
     <div className="space-y-3">
@@ -323,120 +483,18 @@ export default function ViewApplicant() {
           </div>
         ) : (
           <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Position</TableHead>
-                  <TableHead>Employment Type</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {applicants.map((app) => (
-                  <TableRow
-                    key={app._id}
-                    className={
-                      app.status === 'shortlisted' ? 'bg-green-100' : ''
-                    }
-                  >
-                    <TableCell
-                      className="cursor-pointer"
-                      onClick={() =>
-                        navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
-                      }
-                    >
-                      {app.firstName} {app.lastName}
-                      {(app.status === 'hired' ||
-                        app.status === 'rejected') && (
-                        <Badge
-                          className={`ml-2 ${app.status === 'hired' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}
-                        >
-                          {app.status === 'hired' ? 'Hired' : 'Rejected'}
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell
-                      className="cursor-pointer"
-                      onClick={() =>
-                        navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
-                      }
-                    >
-                      {app.email}
-                    </TableCell>
-                    <TableCell
-                      className="cursor-pointer"
-                      onClick={() =>
-                        navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
-                      }
-                    >
-                      {app.position}
-                    </TableCell>
-                    <TableCell
-                      className="cursor-pointer"
-                      onClick={() =>
-                        navigate(`/company/${id}/vacancy/view-applicant/${app._id}`)
-                      }
-                    >
-                      {app.employmentType}
-                    </TableCell>
-                    
-                    <TableCell className="flex flex-row items-end justify-end gap-2 text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon">
-                            <MoreVertical className="h-5 w-5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="end"
-                          className="border-gray-200 bg-white text-black"
-                        >
-                          <DropdownMenuItem
-                            onClick={() =>
-                              handleStatusChange(app._id, app.status)
-                            }
-                            className="cursor-pointer hover:bg-theme hover:text-white"
-                          >
-                            <CheckCircle className="mr-2 h-4 w-4" />
-                            {app.status === 'shortlisted'
-                              ? 'Remove from Shortlisted'
-                              : 'Make Shortlisted'}
-                          </DropdownMenuItem>
-                          {app.status !== 'hired' && (
-                            <DropdownMenuItem
-                              onClick={() =>
-                                navigate(
-                                  `/company/${id}/vacancy/recruit-applicant/${app._id}`,
-                                  { state: { applicant: app } }
-                                )
-                              }
-                              className="cursor-pointer hover:bg-theme hover:text-white"
-                            >
-                              <UserRoundPlus className="mr-2 h-4 w-4" />
-                              Recruit Applicant
-                            </DropdownMenuItem>
-                          )}
-                           {app.status !== 'hired' && (
-                          <DropdownMenuItem
-                            onClick={() => {
-                              handleDelete(app._id);
-                            }}
-                            className="cursor-pointer text-destructive hover:bg-red-700 hover:text-white"
-                          >
-                            <UserX className="mr-2 h-4 w-4" />
-                            Reject
-                          </DropdownMenuItem>)}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={applicants}
+              serverSort={serverSort}
+              meta={{ navigate, id, handleStatusChange, handleDelete }}
+              getRowId={(app) => app._id}
+              rowProps={(app) => ({
+                className: app.status === 'shortlisted' ? 'bg-green-100' : ''
+              })}
+            />
 
-            {applicants.length > 50 && (
+            {totalPages > 1 && (
               <>
                 <DynamicPagination
                   pageSize={entriesPerPage}

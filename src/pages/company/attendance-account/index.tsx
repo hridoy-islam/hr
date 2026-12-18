@@ -2,13 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Users, Pen, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -16,6 +13,35 @@ import { Input } from '@/components/ui/input';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { AttendanceDialog } from './components/AttendanceDialog';
 import { useParams } from 'react-router-dom';
+
+interface TableMeta {
+  handleEdit: (user: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((user) => user.name, {
+    id: 'name',
+    header: 'Name',
+    meta: { sortKey: 'name', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((user) => user.email, { id: 'email', meta: { sortKey: 'email' }, header: 'Email' }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: user }, table }) => {
+      const { handleEdit } = table.options.meta!;
+
+      return (
+        <Button size="icon" onClick={() => handleEdit(user)}>
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export default function AttendanceAccountPage() {
   const [attendees, setAttendees] = useState<any[]>([]);
@@ -28,6 +54,12 @@ export default function AttendanceAccountPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(10);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 
   const fetchData = async (page: number, limit: number, search = '') => {
@@ -38,6 +70,7 @@ export default function AttendanceAccountPage() {
         params: {
           page,
           limit,
+          sort,
           role: 'attendance',
           company:id,
           ...(search ? { searchTerm: search } : {})
@@ -53,8 +86,8 @@ export default function AttendanceAccountPage() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -110,33 +143,13 @@ export default function AttendanceAccountPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {attendees.map((user) => (
-                <TableRow key={user._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {user.name}
-                  </TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="icon"
-                      onClick={() => handleEdit(user)}
-                    >
-                      <Pen className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={attendees}
+            serverSort={serverSort}
+            meta={{ handleEdit }}
+            getRowId={(user) => user._id}
+          />
         )}
 
         {totalPages > 1 && (

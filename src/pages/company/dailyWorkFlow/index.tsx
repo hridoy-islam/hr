@@ -3,13 +3,10 @@ import { CalendarClock, ListTodo, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import ReactSelect from 'react-select';
@@ -23,6 +20,67 @@ const normalizeToUTCDate = (date: Date) =>
   new Date(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
   ).toISOString();
+
+const getEmployeeName = (wf: any) =>
+  typeof wf.employeeId === 'object' && wf.employeeId
+    ? `${wf.employeeId.firstName ?? ''} ${wf.employeeId.lastName ?? ''}`.trim()
+    : '-';
+
+interface TableMeta {
+  handleViewDetails: (wf: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((wf) => getEmployeeName(wf), {
+    id: 'employeeName',
+    header: 'Employee Name',
+    cell: ({ row: { original: wf }, table }) => {
+
+      return getEmployeeName(wf);
+    },
+    meta: {
+      sortKey: 'employeeId.firstName,employeeId.lastName',
+      headerClassName: 'py-3',
+      cellClassName: 'py-3 text-sm font-medium text-gray-900'
+    }
+  }),
+  columnHelper.accessor((wf) => wf.date, {
+    id: 'date',
+    header: 'Date',
+    cell: ({ row: { original: wf } }) =>
+      wf.date ? moment(wf.date).format('DD-MM-YYYY') : '-',
+    meta: {
+      sortKey: 'date',
+      headerClassName: 'py-3',
+      cellClassName: 'whitespace-nowrap py-3 font-mono text-sm'
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: wf }, table }) => {
+      const { handleViewDetails } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleViewDetails(wf);
+          }}
+        >
+          Details
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'w-[15%] py-3 text-right',
+      cellClassName: 'py-3 text-right'
+    }
+  })
+]);
 
 const CompanyDailyWorkFlowPage: React.FC = () => {
   const { id: companyId } = useParams();
@@ -42,6 +100,12 @@ const CompanyDailyWorkFlowPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(20);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   // ── Fetch Employees directly from Access Endpoint ──
   useEffect(() => {
@@ -70,6 +134,7 @@ const CompanyDailyWorkFlowPage: React.FC = () => {
         params: {
           page,
           limit,
+          sort,
           companyId,
           date: normalizeToUTCDate(appliedDate),
           ...(selectedEmployee ? { employeeId: selectedEmployee.value } : {})
@@ -87,7 +152,7 @@ const CompanyDailyWorkFlowPage: React.FC = () => {
   useEffect(() => {
     if (!hasSearched) return;
     fetchWorkflows(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage, appliedDate, searchTick]);
+  }, [currentPage, entriesPerPage, sort, appliedDate, searchTick]);
 
   const handleSearch = () => {
     setHasSearched(true);
@@ -95,11 +160,6 @@ const CompanyDailyWorkFlowPage: React.FC = () => {
     setAppliedDate(selectedDate);
     setSearchTick((tick) => tick + 1);
   };
-
-  const getEmployeeName = (wf: any) =>
-    typeof wf.employeeId === 'object' && wf.employeeId
-      ? `${wf.employeeId.firstName ?? ''} ${wf.employeeId.lastName ?? ''}`.trim()
-      : '-';
 
   const handleViewDetails = (wf: any) => {
     if (!wf?._id) return;
@@ -218,46 +278,16 @@ const CompanyDailyWorkFlowPage: React.FC = () => {
               </div>
             ) : (
               <div className="w-full overflow-x-auto">
-                <Table>
-                  <TableHeader className="bg-gray-50/50">
-                    <TableRow>
-                      <TableHead className="py-3">Employee Name</TableHead>
-                      <TableHead className="py-3">Date</TableHead>
-                      <TableHead className="w-[15%] py-3 text-right">
-                        Action
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {workflows.map((wf) => (
-                      <TableRow
-                        key={wf._id}
-                        className="cursor-pointer hover:bg-gray-50/50"
-                        onClick={() => handleViewDetails(wf)}
-                      >
-                        <TableCell className="py-3 text-sm font-medium text-gray-900">
-                          {getEmployeeName(wf)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap py-3 font-mono text-sm">
-                          {wf.date
-                            ? moment(wf.date).format('DD-MM-YYYY')
-                            : '-'}
-                        </TableCell>
-                        <TableCell className="py-3 text-right">
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleViewDetails(wf);
-                            }}
-                          >
-                            Details
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <DataGrid
+                  columns={columns}
+                  data={workflows}
+                  serverSort={serverSort}
+                  meta={{ handleViewDetails }}
+                  getRowId={(wf) => wf._id}
+                  rowClassName="cursor-pointer hover:bg-gray-50/50"
+                  rowProps={(wf) => ({ onClick: () => handleViewDetails(wf) })}
+                  headerClassName="bg-gray-50/50"
+                />
               </div>
             )}
 

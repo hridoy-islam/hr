@@ -18,13 +18,11 @@ import {
 // Shadcn UI Components
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 
 // --- Type Definitions ---
@@ -316,6 +314,84 @@ const ReportPDF = ({
   </Document>
 );
 
+const columnHelper = createGridColumnHelper<ReportResult>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((item) => `${item.holidayRecord.userId.firstName} ${item.holidayRecord.userId.lastName}`, {
+    id: 'employeeName',
+    header: 'Employee Name',
+    cell: ({ row: { original: item } }) => {
+      const user = item.holidayRecord.userId;
+      const empName = `${user.firstName} ${user.lastName}`;
+      return empName;
+    },
+    meta: {
+      headerClassName: 'rounded-tl-md py-4 font-bold text-gray-900',
+      cellClassName: 'py-4 font-medium'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.carryForward, {
+    id: 'openingThisYear',
+    header: 'Opening this year',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.carryForward),
+    meta: {
+      headerClassName: 'py-4 font-bold text-gray-900 text-center',
+      cellClassName: 'py-4 font-medium text-gray-800 text-center'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.holidayAccured, {
+    id: 'holidayAccrued',
+    header: 'Holiday Accrued',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.holidayAccured),
+    meta: {
+      headerClassName: 'py-4 font-bold text-gray-900 text-center',
+      cellClassName: 'py-4 font-medium text-gray-800 text-center'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.usedHours, {
+    id: 'taken',
+    header: 'Taken',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.usedHours),
+    meta: {
+      headerClassName: 'py-4 font-bold text-gray-900 text-center',
+      cellClassName: 'py-4 font-medium text-gray-800 text-center'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.bookedHours, {
+    id: 'booked',
+    header: 'Booked',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.bookedHours),
+    meta: {
+      headerClassName: 'py-4 font-bold text-gray-900 text-center',
+      cellClassName: 'py-4 font-medium text-gray-800 text-center'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.requestedHours, {
+    id: 'requested',
+    header: 'Requested',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.requestedHours),
+    meta: {
+      headerClassName: 'py-4 font-bold text-gray-900 text-center',
+      cellClassName: 'py-4 font-medium text-gray-800 text-center'
+    }
+  }),
+  columnHelper.accessor((item) => item.holidayRecord?.remainingHours, {
+    id: 'balanceRemaining',
+    header: 'Balance Remaining',
+    cell: ({ row: { original: item } }) =>
+      formatNum(item.holidayRecord.remainingHours),
+    meta: {
+      headerClassName: 'rounded-tr-md py-4 text-right font-bold text-gray-900',
+      cellClassName: 'py-4 text-right font-semibold text-gray-800'
+    }
+  })
+]);
+
 const LeaveReportPage: React.FC = () => {
   const { id: companyId } = useParams();
   const navigate = useNavigate();
@@ -584,114 +660,54 @@ const LeaveReportPage: React.FC = () => {
 
       {/* Data Table */}
       <div className="w-full">
-        <Table className="w-full">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="rounded-tl-md py-4 font-bold text-gray-900">
-                Employee Name
-              </TableHead>
-              <TableHead className="py-4 font-bold text-gray-900 text-center">
-                Opening this year
-              </TableHead>
-              <TableHead className="py-4 font-bold text-gray-900 text-center">
-                Holiday Accrued
-              </TableHead>
-              <TableHead className="py-4 font-bold text-gray-900 text-center">
-                Taken
-              </TableHead>
-              <TableHead className="py-4 font-bold text-gray-900 text-center">
-                Booked
-              </TableHead>
-              <TableHead className="py-4 font-bold text-gray-900 text-center">
-                Requested
-              </TableHead>
-              <TableHead className="rounded-tr-md py-4 text-right font-bold text-gray-900">
-                Balance Remaining
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              <TableRow className="border-none hover:bg-transparent">
-                <TableCell colSpan={7}>
-                  <div className="flex justify-center py-4">
-                    <BlinkingDots size="large" color="bg-theme" />
-                  </div>
+        <DataGrid
+          columns={columns}
+          data={reportData}
+          getRowId={(item, index) => item.holidayRecord._id || index}
+          rowClassName="hover:bg-gray-50/50"
+          className="w-full"
+          placeholder={
+            loading ? (
+              <DataGridMessage rowClassName="border-none hover:bg-transparent">
+                <div className="flex justify-center py-4">
+                  <BlinkingDots size="large" color="bg-theme" />
+                </div>
+              </DataGridMessage>
+            ) : reportData.length > 0 ? null : (
+              <DataGridMessage
+                rowClassName="border-none hover:bg-transparent"
+                className="py-8 text-center text-gray-500"
+              >
+                No data available.
+              </DataGridMessage>
+            )
+          }
+          footer={
+            <>
+              <TableRow className="border-t-2 border-gray-300 bg-gray-100 hover:bg-gray-100">
+                <TableCell className="py-4 font-bold text-gray-900">Total</TableCell>
+                <TableCell className="py-4 font-bold text-gray-900 text-center">
+                  {formatNum(totals.carryForward)}
+                </TableCell>
+                <TableCell className="py-4 font-bold text-gray-900 text-center">
+                  {formatNum(totals.holidayAccured)}
+                </TableCell>
+                <TableCell className="py-4 font-bold text-gray-900 text-center">
+                  {formatNum(totals.usedHours)}
+                </TableCell>
+                <TableCell className="py-4 font-bold text-gray-900 text-center">
+                  {formatNum(totals.bookedHours)}
+                </TableCell>
+                <TableCell className="py-4 font-bold text-gray-900 text-center">
+                  {formatNum(totals.requestedHours)}
+                </TableCell>
+                <TableCell className="py-4 text-right font-bold text-gray-900">
+                  {formatNum(totals.remainingHours)}
                 </TableCell>
               </TableRow>
-            ) : reportData.length > 0 ? (
-              <>
-                {reportData.map((item, index) => {
-                  const user = item.holidayRecord.userId;
-                  const empName = `${user.firstName} ${user.lastName}`;
-
-                  return (
-                    <TableRow
-                      key={item.holidayRecord._id || index}
-                      className="hover:bg-gray-50/50"
-                    >
-                      <TableCell className="py-4 font-medium">
-                        {empName}
-                      </TableCell>
-                      <TableCell className="py-4 font-medium text-gray-800 text-center">
-                        {formatNum(item.holidayRecord.carryForward)}
-                      </TableCell>
-                      <TableCell className="py-4 font-medium text-gray-800 text-center">
-                        {formatNum(item.holidayRecord.holidayAccured)}
-                      </TableCell>
-                      <TableCell className="py-4 font-medium text-gray-800 text-center">
-                        {formatNum(item.holidayRecord.usedHours)}
-                      </TableCell>
-                      <TableCell className="py-4 font-medium text-gray-800 text-center">
-                        {formatNum(item.holidayRecord.bookedHours)}
-                      </TableCell>
-                      <TableCell className="py-4 font-medium text-gray-800 text-center">
-                        {formatNum(item.holidayRecord.requestedHours)}
-                      </TableCell>
-                      <TableCell className="py-4 text-right font-semibold text-gray-800">
-                        {formatNum(item.holidayRecord.remainingHours)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-
-                {/* --- Totals Row --- */}
-                <TableRow className="border-t-2 border-gray-300 bg-gray-100 hover:bg-gray-100">
-                  <TableCell className="py-4 font-bold text-gray-900">
-                    Total
-                  </TableCell>
-                  <TableCell className="py-4 font-bold text-gray-900 text-center">
-                    {formatNum(totals.carryForward)}
-                  </TableCell>
-                  <TableCell className="py-4 font-bold text-gray-900 text-center">
-                    {formatNum(totals.holidayAccured)}
-                  </TableCell>
-                  <TableCell className="py-4 font-bold text-gray-900 text-center">
-                    {formatNum(totals.usedHours)}
-                  </TableCell>
-                  <TableCell className="py-4 font-bold text-gray-900 text-center">
-                    {formatNum(totals.bookedHours)}
-                  </TableCell>
-                  <TableCell className="py-4 font-bold text-gray-900 text-center">
-                    {formatNum(totals.requestedHours)}
-                  </TableCell>
-                  <TableCell className="py-4 text-right font-bold text-gray-900">
-                    {formatNum(totals.remainingHours)}
-                  </TableCell>
-                </TableRow>
-              </>
-            ) : (
-              <TableRow className="border-none hover:bg-transparent">
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-gray-500"
-                >
-                  No data available.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+            </>
+          }
+        />
       </div>
     </div>
   );

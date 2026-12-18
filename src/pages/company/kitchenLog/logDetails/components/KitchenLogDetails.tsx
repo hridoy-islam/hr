@@ -10,6 +10,10 @@ import { KITCHEN_MODULES } from '../../constants';
 import { KitchenLogRecord, logTarget } from '../../shared';
 import { ProbeCalibrationNote } from '../../components/KitchenLogFields';
 import { ApprovalBadge, logPeriodLabel, StatusPill } from '../../components/KitchenLogTable';
+import {
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 
 const Row = ({ label, value }: { label: string; value?: React.ReactNode }) => (
   <div className="grid grid-cols-[130px_1fr] gap-2 border-b border-gray-100 py-1.5 text-sm text-black last:border-b-0">
@@ -48,6 +52,45 @@ const Signature = ({ url, label }: { url?: string; label: string }) => (
   </div>
 );
 
+const columnHelper = createGridColumnHelper<Record<string, any>>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((reading) => reading.label, {
+    id: 'equipment',
+    header: 'Equipment',
+    cell: ({ row: { original: reading } }) => (
+      <>
+        {reading.label} ({reading.range})
+      </>
+    ),
+    meta: {
+      headerClassName: 'px-3 py-1.5',
+      cellClassName: 'px-3 py-1.5 font-semibold'
+    }
+  }),
+  columnHelper.accessor((reading) => reading.time, {
+    id: 'time',
+    header: 'Time',
+    cell: ({ row: { original: reading } }) => reading.time || '-',
+    meta: { headerClassName: 'px-3 py-1.5', cellClassName: 'px-3 py-1.5' }
+  }),
+  columnHelper.accessor((reading) => reading.temperature, {
+    id: 'temp',
+    header: 'Temp',
+    cell: ({ row: { original: reading } }) => (
+      <span className="flex items-center gap-1">
+        {typeof reading.temperature === 'number'
+          ? `${reading.temperature}°C`
+          : '-'}
+        {reading.outOfRange && (
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+        )}
+      </span>
+    ),
+    meta: { headerClassName: 'px-3 py-1.5', cellClassName: 'px-3 py-1.5' }
+  })
+]);
+
 // The module's own readings, as they were signed
 export function KitchenLogReadings({ log }: { log: KitchenLogRecord }) {
   if (log.module === 'kitchen_cleaning') {
@@ -84,41 +127,20 @@ export function KitchenLogReadings({ log }: { log: KitchenLogRecord }) {
   if (log.module === 'equipment_temperature') {
     return (
       <div className="overflow-x-auto rounded-lg border border-gray-200">
-        <table className="w-full text-sm text-black">
-          <thead>
-            <tr className="bg-gray-100 text-left">
-              <th className="px-3 py-1.5">Equipment</th>
-              <th className="px-3 py-1.5">Time</th>
-              <th className="px-3 py-1.5">Temp</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(log.temperatures || []).map((reading) => (
-              <tr
-                key={reading.key}
-                className={cn(
-                  'border-t border-gray-200',
-                  reading.outOfRange && 'bg-red-50'
-                )}
-              >
-                <td className="px-3 py-1.5 font-semibold">
-                  {reading.label} ({reading.range})
-                </td>
-                <td className="px-3 py-1.5">{reading.time || '-'}</td>
-                <td className="px-3 py-1.5">
-                  <span className="flex items-center gap-1">
-                    {typeof reading.temperature === 'number'
-                      ? `${reading.temperature}°C`
-                      : '-'}
-                    {reading.outOfRange && (
-                      <AlertTriangle className="h-4 w-4 text-red-600" />
-                    )}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataGrid
+          unstyled
+          columns={columns}
+          data={log.temperatures || []}
+          getRowId={(reading) => reading.key}
+          rowProps={(reading) => ({
+            className: cn(
+              'border-t border-gray-200',
+              reading.outOfRange && 'bg-red-50'
+            )
+          })}
+          className="w-full text-sm text-black"
+          headerRowClassName="bg-gray-100 text-left"
+        />
       </div>
     );
   }

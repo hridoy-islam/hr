@@ -3,13 +3,10 @@ import { DollarSign, Eye, Users2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -26,6 +23,153 @@ interface OptionType {
   label: string;
 }
 
+interface TableMeta {
+  navigate: any;
+  handleStatusChange: (employeeId: string, status: boolean) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((employee) => `${employee.firstName ?? ''} ${employee.lastName ?? ''}`.trim(), {
+    id: 'name',
+    header: 'Name',
+    cell: ({ row: { original: employee } }) => (
+      <div className="flex flex-col min-w-[150px]">
+        <span className="text-black font-medium">
+          {employee.title} {employee.firstName} {employee.initial}{' '}
+          {employee.lastName}
+        </span>
+        <span className="text-xs text-gray-600">{employee.email}</span>
+      </div>
+    ),
+    meta: {
+      sortKey: 'firstName,lastName',
+      headerClassName: 'whitespace-nowrap',
+      cellProps: ({ row: { original: employee }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${employee._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((employee) => employee.mobilePhone, {
+    id: 'phone',
+    header: 'Phone',
+    cell: ({ row: { original: employee } }) => employee.mobilePhone || '–',
+    meta: {
+      sortKey: 'mobilePhone',
+      headerClassName: 'w-40 whitespace-nowrap',
+      cellProps: ({ row: { original: employee }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${employee._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((employee) => employee.departmentId?.[0]?.departmentName, {
+    id: 'department',
+    header: 'Department',
+    cell: ({ row: { original: employee } }) =>
+      Array.isArray(employee.departmentId) && employee.departmentId.length > 0
+        ? employee.departmentId.map((dep: any) => dep.departmentName).join(', ')
+        : '–',
+    meta: {
+      sortKey: 'departmentId.departmentName',
+      headerClassName: 'whitespace-nowrap',
+      cellProps: ({ row: { original: employee }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${employee._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((employee) => employee.designationId?.[0]?.title, {
+    id: 'designation',
+    header: 'Designation',
+    cell: ({ row: { original: employee } }) =>
+      Array.isArray(employee.designationId) && employee.designationId.length > 0
+        ? employee.designationId.map((des: any) => des.title).join(', ')
+        : '–',
+    meta: {
+      sortKey: 'designationId.title',
+      headerClassName: 'whitespace-nowrap',
+      cellProps: ({ row: { original: employee }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${employee._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((employee) => employee.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: employee }, table }) => {
+      const { handleStatusChange } = table.options.meta!;
+
+      return (
+        <div className="flex items-center justify-center gap-2">
+          <Switch
+            checked={employee.status === 'active'}
+            onCheckedChange={(checked) =>
+              handleStatusChange(employee._id, checked)
+            }
+            className="data-[state=checked]:bg-theme data-[state=checked]:hover:bg-theme/90"
+          />
+          <Badge
+            variant={employee.status === 'active' ? 'default' : 'secondary'}
+            className={`min-w-[70px] justify-center shadow-none ${
+              employee.status === 'active'
+                ? 'bg-theme text-white hover:bg-theme/90'
+                : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+            }`}
+          >
+            {employee.status === 'active' ? 'Active' : 'Inactive'}
+          </Badge>
+        </div>
+      );
+    },
+    meta: {
+      sortKey: 'status',
+      headerClassName: 'text-center whitespace-nowrap',
+      cellClassName: 'text-center'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: employee }, table }) => {
+      const { navigate } = table.options.meta!;
+
+      return (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="bg-theme text-white hover:bg-theme/90 whitespace-nowrap"
+            onClick={() =>
+              navigate(`${employee._id}/employee-rate`, {
+                state: employee
+              })
+            }
+          >
+            Pay Rate
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="bg-theme text-white hover:bg-theme/90 whitespace-nowrap"
+            onClick={() => navigate(`${employee._id}`)}
+          >
+            View
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right whitespace-nowrap' }
+  })
+]);
+
 export default function Employee() {
   const [employees, setEmployees] = useState<any[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -34,6 +178,12 @@ export default function Employee() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const { id } = useParams();
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -64,6 +214,7 @@ export default function Employee() {
       const params: any = {
         page: currentPage,
         limit: entriesPerPage,
+        sort,
         role: 'employee',
         company: id
       };
@@ -134,6 +285,7 @@ export default function Employee() {
   }, [
     currentPage,
     entriesPerPage,
+    sort,
     searchTerm,
     selectedDepartment,
     selectedDesignation,
@@ -409,106 +561,15 @@ export default function Employee() {
           </div>
         ) : (
           <div className="w-full overflow-x-auto mt-4">
-            <Table className="min-w-[800px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Name</TableHead>
-                  <TableHead className="w-40 whitespace-nowrap">Phone</TableHead>
-                  <TableHead className="whitespace-nowrap">Department</TableHead>
-                  <TableHead className="whitespace-nowrap">Designation</TableHead>
-                  <TableHead className="text-center whitespace-nowrap">Status</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {employees.map((employee) => (
-                  <TableRow key={employee._id} className="cursor-pointer">
-                    <TableCell onClick={() => navigate(`${employee._id}`)}>
-                      <div className="flex flex-col min-w-[150px]">
-                        <span className="text-black font-medium">
-                          {employee.title} {employee.firstName} {employee.initial}{' '}
-                          {employee.lastName}
-                        </span>
-                        <span className="text-xs text-gray-600">
-                          {employee.email}
-                        </span>
-                      </div>
-                    </TableCell>
-                    
-                    <TableCell onClick={() => navigate(`${employee._id}`)}>
-                      {employee.mobilePhone || '–'}
-                    </TableCell>
-                    <TableCell onClick={() => navigate(`${employee._id}`)}>
-                      {Array.isArray(employee.departmentId) &&
-                      employee.departmentId.length > 0
-                        ? employee.departmentId
-                            .map((dep: any) => dep.departmentName)
-                            .join(', ')
-                        : '–'}
-                    </TableCell>
-
-                    <TableCell onClick={() => navigate(`${employee._id}`)}>
-                      {Array.isArray(employee.designationId) &&
-                      employee.designationId.length > 0
-                        ? employee.designationId
-                            .map((des: any) => des.title)
-                            .join(', ')
-                        : '–'}
-                    </TableCell>
-
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <Switch
-                          checked={employee.status === 'active'}
-                          onCheckedChange={(checked) =>
-                            handleStatusChange(employee._id, checked)
-                          }
-                          className="data-[state=checked]:bg-theme data-[state=checked]:hover:bg-theme/90"
-                        />
-                        <Badge
-                          variant={
-                            employee.status === 'active'
-                              ? 'default'
-                              : 'secondary'
-                          }
-                          className={`min-w-[70px] justify-center shadow-none ${
-                            employee.status === 'active'
-                              ? 'bg-theme text-white hover:bg-theme/90'
-                              : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
-                          }`}
-                        >
-                          {employee.status === 'active' ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="bg-theme text-white hover:bg-theme/90 whitespace-nowrap"
-                          onClick={() =>
-                            navigate(`${employee._id}/employee-rate`, {
-                              state: employee
-                            })
-                          }
-                        >
-                          Pay Rate
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="bg-theme text-white hover:bg-theme/90 whitespace-nowrap"
-                          onClick={() => navigate(`${employee._id}`)}
-                        >
-                          View
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={employees}
+              serverSort={serverSort}
+              meta={{ navigate, handleStatusChange }}
+              getRowId={(employee) => employee._id}
+              rowClassName="cursor-pointer"
+              className="min-w-[800px]"
+            />
             {totalPages > 1 && (
               <div className="mt-6 p-4">
                 <DynamicPagination

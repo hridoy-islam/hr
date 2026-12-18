@@ -19,13 +19,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { useSelector } from 'react-redux';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -91,6 +89,66 @@ const normalizeDate = (date: Date | null): Date | null => {
     )
   );
 };
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<LogEntry, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((entry) => entry.title, {
+    id: 'activity',
+    header: 'Activity',
+    cell: ({ row: { original: entry } }) => entry.title || 'Policy Update',
+    meta: { cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((entry) => new Date(entry.date), {
+    id: 'date',
+    header: 'Updated By',
+    cell: ({ row: { original: entry } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium">
+          {entry.updatedBy && typeof entry.updatedBy === 'object'
+            ? entry.updatedBy.name ||
+              `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
+            : 'System'}
+        </span>
+        <span className="text-xs text-gray-500">
+          {moment(entry.date).format('DD MMM YYYY')}
+        </span>
+      </div>
+    )
+  }),
+  columnHelper.display({
+    id: 'documentS',
+    header: 'Document(s)',
+    cell: ({ row: { original: entry }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-col items-end gap-1">
+          {Array.isArray(entry.document) && entry.document.length > 0 ? (
+            entry.document.map((docUrl, idx) => (
+              <Button
+                key={idx}
+                size="sm"
+                className="h-8 border border-gray-200"
+                onClick={() => handleViewDocument(docUrl)}
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                Doc {entry.document!.length > 1 ? idx + 1 : ''}
+              </Button>
+            ))
+          ) : (
+            <span className="text-gray-300">-</span>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 function PolicyDetails() {
   const { id, pid } = useParams<{ id: string; pid: string }>(); 
@@ -525,79 +583,21 @@ function PolicyDetails() {
             </h2>
 
             <div className="overflow-hidden rounded-md border border-gray-100">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Activity</TableHead>
-                    <TableHead>Updated By</TableHead>
-                    <TableHead className="text-right">Document(s)</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={3}
-                        className="py-8 text-center italic text-gray-500"
-                      >
-                        No history records found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    history
-                      .slice()
-                      .sort(
-                        (a, b) =>
-                          new Date(b.date).getTime() -
-                          new Date(a.date).getTime()
-                      )
-                      .map((entry) => (
-                        <TableRow key={entry._id} className="hover:bg-gray-50">
-                          <TableCell className="font-medium text-gray-900">
-                            {entry.title || 'Policy Update'}
-                          </TableCell>
-
-                          <TableCell>
-                            <div className="flex flex-col">
-                              <span className="font-medium">
-                                {entry.updatedBy &&
-                                typeof entry.updatedBy === 'object'
-                                  ? entry.updatedBy.name ||
-                                    `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
-                                  : 'System'}
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                {moment(entry.date).format('DD MMM YYYY')}
-                              </span>
-                            </div>
-                          </TableCell>
-
-                          <TableCell className="text-right">
-                            <div className="flex flex-col items-end gap-1">
-                              {Array.isArray(entry.document) &&
-                              entry.document.length > 0 ? (
-                                entry.document.map((docUrl, idx) => (
-                                  <Button
-                                    key={idx}
-                                    size="sm"
-                                    className="h-8 border border-gray-200"
-                                    onClick={() => handleViewDocument(docUrl)}
-                                  >
-                                    <Eye className="mr-2 h-4 w-4" />
-                                    Doc{' '}
-                                    {entry.document!.length > 1 ? idx + 1 : ''}
-                                  </Button>
-                                ))
-                              ) : (
-                                <span className="text-gray-300">-</span>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={history}
+                meta={{ handleViewDocument }}
+                initialSorting={NEWEST_FIRST}
+                getRowId={(entry) => entry._id}
+                rowClassName="hover:bg-gray-50"
+                placeholder={
+                  history.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center italic text-gray-500">
+                      No history records found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           </div>
         </div>

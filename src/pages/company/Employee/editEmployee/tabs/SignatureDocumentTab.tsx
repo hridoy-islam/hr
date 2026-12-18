@@ -14,13 +14,11 @@ import axiosInstance from '@/lib/axios';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  useServerSort
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -43,6 +41,191 @@ interface SignatureDoc {
   updatedAt: string;
 }
 
+interface TableMeta {
+  eid: string | undefined;
+  handleSignDocument: (signatureDocId: string) => Promise<void>;
+  signingDocId: string | null;
+}
+
+const columnHelper = createGridColumnHelper<SignatureDoc, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((doc) => doc.content, {
+    id: 'documentDetails',
+    meta: { sortKey: 'content' },
+    header: 'Document Details',
+    cell: ({ row: { original: doc } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900">
+          {doc.content || 'Document Request'}
+        </span>
+        {doc.document && doc.document !== 'docusign-template-used' && (
+          <a
+            href={doc.document}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-1 flex items-center gap-1 text-xs text-theme hover:underline"
+          >
+            <Eye className="h-3 w-3" /> View Original
+          </a>
+        )}
+      </div>
+    )
+  }),
+  columnHelper.accessor((doc) => `${doc.employeeId?.firstName ?? ''} ${doc.employeeId?.lastName ?? ''}`.trim(), {
+    id: 'recipient',
+    meta: { sortKey: 'employeeId.firstName,employeeId.lastName' },
+    header: 'Recipient',
+    cell: ({ row: { original: doc } }) => (
+      <>
+        {doc?.employeeId?.firstName} {doc?.employeeId?.lastName}
+      </>
+    )
+  }),
+  columnHelper.accessor((doc) => doc.createdAt, {
+    id: 'dateRequested',
+    meta: { sortKey: 'createdAt' },
+    header: 'Date Requested',
+    cell: ({ row: { original: doc } }) => (
+      <span className="text-sm text-gray-600">
+        {moment(doc.createdAt).format('DD MMM YYYY')}
+      </span>
+    )
+  }),
+  columnHelper.accessor((doc) => doc.status, {
+    id: 'status',
+    meta: { sortKey: 'status' },
+    header: 'Status',
+    cell: ({ row: { original: doc }, table }) => {
+      const { eid } = table.options.meta!;
+      const signedUserIds =
+        doc.signedBy?.map((s: any) =>
+          typeof s.userId === 'string' ? s.userId : s.userId?._id
+        ) || [];
+      const hasAlreadySigned = signedUserIds.includes(eid);
+      let displayStatus = doc.status;
+      if (doc.status === 'completed') {
+        displayStatus = 'completed'; // If it's completely done, show completed
+      } else if (!hasAlreadySigned) {
+        displayStatus = 'pending'; // If the current user hasn't signed it yet, show pending
+      }
+      return (
+        <Badge
+          className={cn(
+            'px-2.5 py-0.5 text-xs font-medium',
+            displayStatus === 'completed'
+              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-100'
+              : displayStatus === 'submitted'
+                ? 'bg-green-100 text-green-800 hover:bg-green-100'
+                : displayStatus === 'forwarded'
+                  ? 'bg-orange-100 text-orange-800 hover:bg-orange-100'
+                  : 'bg-amber-100 text-amber-800 hover:bg-amber-100'
+          )}
+        >
+          {displayStatus === 'completed' && (
+            <CheckCircle2 className="mr-1 h-3 w-3 inline" />
+          )}
+          {displayStatus === 'submitted' && (
+            <CheckCircle2 className="mr-1 h-3 w-3 inline" />
+          )}
+          {displayStatus === 'forwarded' && (
+            <Clock className="mr-1 h-3 w-3 inline" />
+          )}
+          {displayStatus === 'pending' && (
+            <Clock className="mr-1 h-3 w-3 inline" />
+          )}
+
+          <span className="capitalize">{displayStatus}</span>
+        </Badge>
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: doc }, table }) => {
+      const { handleSignDocument, signingDocId, eid } = table.options.meta!;
+      const empIdStr =
+        typeof doc.employeeId === 'string'
+          ? doc.employeeId
+          : doc.employeeId?._id;
+      const isEmployee = empIdStr === eid;
+      const signedUserIds =
+        doc.signedBy?.map((s: any) =>
+          typeof s.userId === 'string' ? s.userId : s.userId?._id
+        ) || [];
+      const hasAlreadySigned = signedUserIds.includes(eid);
+      const employeeHasSigned = signedUserIds.includes(empIdStr);
+      const approverMatch = doc.approverIds?.find((app: any) => {
+        const appIdStr =
+          typeof app.userId === 'string' ? app.userId : app.userId?._id;
+        return appIdStr === eid;
+      });
+      let isMyTurn = false;
+      if (!hasAlreadySigned && doc.status !== 'completed') {
+        if (isEmployee) {
+          // Employee goes first
+          isMyTurn = true;
+        } else if (approverMatch) {
+          // Approver logic
+          if (employeeHasSigned) {
+            // Check if any approvers with a lower index HAVEN'T signed yet
+            const waitingOnPrevious = doc.approverIds?.some((app: any) => {
+              const previousAppIdStr =
+                typeof app.userId === 'string' ? app.userId : app.userId?._id;
+              return (
+                app.index < approverMatch.index &&
+                !signedUserIds.includes(previousAppIdStr)
+              );
+            });
+
+            if (!waitingOnPrevious) {
+              isMyTurn = true; // Employee signed, and all previous approvers signed
+            }
+          }
+        }
+      }
+      return (
+        <div className="flex justify-end items-center gap-2">
+          {/* 🚀 Render Button ONLY if it is the user's explicit turn */}
+          {isMyTurn && (
+            <Button
+              onClick={() => handleSignDocument(doc._id)}
+              disabled={signingDocId === doc._id}
+              size="sm"
+              className="bg-theme text-white hover:bg-theme/90"
+            >
+              {signingDocId === doc._id ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Preparing...
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <FileSignature className="h-4 w-4" /> Submit Document
+                </span>
+              )}
+            </Button>
+          )}
+
+          {/* Always show signed/completed document if it exists */}
+          {doc.signedDocument && hasAlreadySigned && (
+            <Button
+              onClick={() => window.open(doc.signedDocument, '_blank')}
+              size="sm"
+              variant="outline"
+            >
+              <Eye className="mr-2 h-4 w-4" />
+              View Submitted Doc
+            </Button>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 function SignatureDocumentTab() {
   const { id, eid } = useParams();
   const location = useLocation();
@@ -52,6 +235,12 @@ function SignatureDocumentTab() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [documents, setDocuments] = useState<SignatureDoc[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
@@ -62,14 +251,16 @@ function SignatureDocumentTab() {
     if (!eid) return;
     try {
       const res = await axiosInstance.get(`/signature-documents`, {
-        params: { employeeId: eid, approverIds: eid, companyId: id, page, limit }
+        params: { employeeId: eid, approverIds: eid, companyId: id, page, limit, sort }
       });
 
       const docs = res.data?.data?.result || res.data || [];
 
-      docs.sort((a: SignatureDoc, b: SignatureDoc) => 
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
+      if (!sort) {
+        docs.sort((a: SignatureDoc, b: SignatureDoc) => 
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+      }
 
       setDocuments(docs);
       setTotalPages(res?.data?.data?.meta?.totalPage || 1);
@@ -89,7 +280,7 @@ function SignatureDocumentTab() {
   useEffect(() => {
     fetchDocuments(currentPage, entriesPerPage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eid, id, currentPage, entriesPerPage]);
+  }, [eid, id, currentPage, entriesPerPage, sort]);
 
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
@@ -194,174 +385,26 @@ function SignatureDocumentTab() {
       )}
 
       <div className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Document Details</TableHead>
-              <TableHead>Recipient</TableHead>
-              <TableHead>Date Requested</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {documents.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="py-12 text-center text-gray-500">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <FileText className="h-8 w-8 text-gray-300" />
-                    <p>No signature documents found.</p>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : (
-              documents.map((doc) => {
-                // 1. Identify the Employee ID
-                const empIdStr = typeof doc.employeeId === 'string' 
-                  ? doc.employeeId 
-                  : doc.employeeId?._id;
-                
-                const isEmployee = empIdStr === eid;
+        <DataGrid
+          columns={columns}
+          data={documents}
+          serverSort={serverSort}
+          meta={{ eid, handleSignDocument, signingDocId }}
+          getRowId={(doc) => doc._id}
+          rowClassName="hover:bg-gray-50"
+          placeholder={
+            documents.length === 0 ? (
+              <DataGridMessage className="py-12 text-center text-gray-500">
+                <div className="flex flex-col items-center justify-center gap-2">
+                  <FileText className="h-8 w-8 text-gray-300" />
+                  <p>No signature documents found.</p>
+                </div>
+              </DataGridMessage>
+            ) : null
+          }
+        />
 
-                // 2. Identify who has already signed
-                const signedUserIds = doc.signedBy?.map((s: any) => 
-                  typeof s.userId === 'string' ? s.userId : s.userId?._id
-                ) || [];
-
-                const hasAlreadySigned = signedUserIds.includes(eid);
-                const employeeHasSigned = signedUserIds.includes(empIdStr);
-
-                // 3. Identify if current user is an approver
-                const approverMatch = doc.approverIds?.find((app: any) => {
-                  const appIdStr = typeof app.userId === 'string' ? app.userId : app.userId?._id;
-                  return appIdStr === eid;
-                });
-
-                // 4. LOGIC: Is it my turn to sign?
-                let isMyTurn = false;
-
-                if (!hasAlreadySigned && doc.status !== 'completed') {
-                  if (isEmployee) {
-                    // Employee goes first
-                    isMyTurn = true;
-                  } else if (approverMatch) {
-                    // Approver logic
-                    if (employeeHasSigned) {
-                      // Check if any approvers with a lower index HAVEN'T signed yet
-                      const waitingOnPrevious = doc.approverIds?.some((app: any) => {
-                        const previousAppIdStr = typeof app.userId === 'string' ? app.userId : app.userId?._id;
-                        return app.index < approverMatch.index && !signedUserIds.includes(previousAppIdStr);
-                      });
-
-                      if (!waitingOnPrevious) {
-                        isMyTurn = true; // Employee signed, and all previous approvers signed
-                      }
-                    }
-                  }
-                }
-
-                // 🚀 NEW UI Logic for displayed Status
-                let displayStatus = doc.status;
-
-                if (doc.status === 'completed') {
-                  displayStatus = 'completed'; // If it's completely done, show completed
-                } else if (!hasAlreadySigned) {
-                  displayStatus = 'pending'; // If the current user hasn't signed it yet, show pending
-                }
-
-                return (
-                  <TableRow key={doc._id} className="hover:bg-gray-50">
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-medium text-gray-900">
-                          {doc.content || 'Document Request'}
-                        </span>
-                        {doc.document && doc.document !== 'docusign-template-used' && (
-                          <a
-                            href={doc.document}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 flex items-center gap-1 text-xs text-theme hover:underline"
-                          >
-                            <Eye className="h-3 w-3" /> View Original
-                          </a>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    <TableCell>
-                      {doc?.employeeId?.firstName} {doc?.employeeId?.lastName}
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm text-gray-600">
-                        {moment(doc.createdAt).format('DD MMM YYYY')}
-                      </span>
-                    </TableCell>
-
-                    <TableCell>
-                      <Badge
-                        className={cn(
-                          'px-2.5 py-0.5 text-xs font-medium',
-                          displayStatus === 'completed' ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-100' :
-                          displayStatus === 'submitted' ? 'bg-green-100 text-green-800 hover:bg-green-100' :
-                          displayStatus === 'forwarded' ? 'bg-orange-100 text-orange-800 hover:bg-orange-100' :
-                          'bg-amber-100 text-amber-800 hover:bg-amber-100'
-                        )}
-                      >
-                        {displayStatus === 'completed' && <CheckCircle2 className="mr-1 h-3 w-3 inline" />}
-                        {displayStatus === 'submitted' && <CheckCircle2 className="mr-1 h-3 w-3 inline" />}
-                        {displayStatus === 'forwarded' && <Clock className="mr-1 h-3 w-3 inline" />}
-                        {displayStatus === 'pending' && <Clock className="mr-1 h-3 w-3 inline" />}
-                        
-                        <span className="capitalize">{displayStatus}</span>
-                      </Badge>
-                    </TableCell>
-
-                    <TableCell className="text-right">
-                      <div className="flex justify-end items-center gap-2">
-                        
-                        {/* 🚀 Render Button ONLY if it is the user's explicit turn */}
-                        {isMyTurn && (
-                          <Button
-                            onClick={() => handleSignDocument(doc._id)}
-                            disabled={signingDocId === doc._id}
-                            size="sm"
-                            className="bg-theme text-white hover:bg-theme/90"
-                          >
-                            {signingDocId === doc._id ? (
-                              <span className="flex items-center gap-2">
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                Preparing...
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-2">
-                                <FileSignature className="h-4 w-4" /> Submit Document
-                              </span>
-                            )}
-                          </Button>
-                        )}
-
-                        {/* Always show signed/completed document if it exists */}
-                        {doc.signedDocument && hasAlreadySigned && (
-                          <Button
-                            onClick={() => window.open(doc.signedDocument, '_blank')}
-                            size="sm"
-                            variant="outline"
-                          >
-                            <Eye className="mr-2 h-4 w-4" />
-                            View Submitted Doc
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-
-        {documents.length > 30 && (
+        {totalPages > 1 && (
           <DynamicPagination
             pageSize={entriesPerPage}
             setPageSize={setEntriesPerPage}

@@ -9,13 +9,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 
 import axiosInstance from '@/lib/axios';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -51,6 +48,82 @@ interface RowState {
   maxCarryForward: number;
   holidayEntitlement: number | string;
 }
+
+interface TableMeta {
+  handleInputChange: (
+    index: number,
+    field: 'carryForward' | 'holidayEntitlement',
+    value: string
+  ) => void;
+}
+
+const columnHelper = createGridColumnHelper<RowState, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => (
+      <>
+        {row.firstName} {row.lastName}
+      </>
+    ),
+    meta: {
+      headerClassName: 'w-1/3  text-sm font-bold text-gray-900',
+      cellClassName: ' font-medium'
+    }
+  }),
+  columnHelper.display({
+    id: 'carryForwardFromLast',
+    header: 'Carry Forward from last year',
+    cell: ({ row: { original: row, index }, table }) => {
+      const { handleInputChange } = table.options.meta!;
+
+      return (
+        <div className="flex flex-col items-center gap-1">
+          <Input
+            type="number"
+            min="0"
+            value={row.carryForward ?? ''}
+            onChange={(e) =>
+              handleInputChange(index, 'carryForward', e.target.value)
+            }
+            className="w-28 text-center"
+          />
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-center text-sm font-bold text-gray-900',
+      cellClassName: 'text-center'
+    }
+  }),
+  columnHelper.display({
+    id: 'presentYearHolidayEntitlement',
+    header: 'Present Year Holiday Entitlement',
+    cell: ({ row: { original: row, index }, table }) => {
+      const { handleInputChange } = table.options.meta!;
+
+      return (
+        <div className="flex justify-center">
+          <Input
+            type="number"
+            min="0"
+            value={row.holidayEntitlement ?? ''}
+            onChange={(e) =>
+              handleInputChange(index, 'holidayEntitlement', e.target.value)
+            }
+            className="w-28 text-center"
+          />
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-center text-sm font-bold text-gray-900',
+      cellClassName: 'text-center'
+    }
+  })
+]);
 
 const ManageHolidayPage = () => {
   const { id: companyId } = useParams();
@@ -237,75 +310,19 @@ const ManageHolidayPage = () => {
             </div>
           ) : (
             <>
-              <Table>
-                <TableHeader className="">
-                  <TableRow>
-                    <TableHead className="w-1/3  text-sm font-bold text-gray-900">
-                      Employee
-                    </TableHead>
-                    <TableHead className="text-center text-sm font-bold text-gray-900">
-                      Carry Forward from last year
-                    </TableHead>
-                    <TableHead className="text-center text-sm font-bold text-gray-900">
-                     Present Year Holiday Entitlement
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.length > 0 ? (
-                    rows.map((row, index) => (
-                      <TableRow key={row.holidayId}>
-                        <TableCell className=" font-medium">
-                          {row.firstName} {row.lastName}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <div className="flex flex-col items-center gap-1">
-                            <Input
-                              type="number"
-                              min="0"
-                              value={row.carryForward ?? ''}
-                              onChange={(e) =>
-                                handleInputChange(
-                                  index,
-                                  'carryForward',
-                                  e.target.value
-                                )
-                              }
-                              className="w-28 text-center"
-                            />
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <div className="flex justify-center">
-                            <Input
-                              type="number"
-                              min="0"
-                              value={row.holidayEntitlement ?? ''}
-                              onChange={(e) =>
-                                handleInputChange(
-                                  index,
-                                  'holidayEntitlement',
-                                  e.target.value
-                                )
-                              }
-                              className="w-28 text-center"
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell
-                        colSpan={3}
-                        className="py-8 text-center text-gray-500"
-                      >
-                        No employees found for this year.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={rows}
+                meta={{ handleInputChange }}
+                getRowId={(row) => row.holidayId}
+                placeholder={
+                  rows.length > 0 ? null : (
+                    <DataGridMessage className="py-8 text-center text-gray-500">
+                      No employees found for this year.
+                    </DataGridMessage>
+                  )
+                }
+              />
 
               {/* Bottom Update Button */}
               {rows.length > 0 && (

@@ -31,13 +31,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import moment from '@/lib/moment-setup';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -105,6 +101,110 @@ interface SelectOption {
   label: string;
   value: string;
 }
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  handleOpenEdit: (doc: TEmployeeDocument) => void;
+  handleDelete: (docId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<TEmployeeDocument, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((doc) => doc.documentTitle, {
+    id: 'documentTitle',
+    header: 'Document Title',
+    cell: ({ row: { original: doc } }) => (
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
+          <FileText className="h-4 w-4 text-blue-600" />
+        </div>
+        <div>
+          <span className="font-medium text-gray-900">{doc.documentTitle}</span>
+        </div>
+      </div>
+    ),
+    meta: { headerClassName: 'w-[35%] font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((doc) => doc.note, {
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: doc } }) =>
+      doc.note ? (
+        <span className="line-clamp-2">{doc.note}</span>
+      ) : (
+        <span className="text-gray-300">—</span>
+      ),
+    meta: {
+      headerClassName: 'w-[20%] font-semibold text-gray-900',
+      cellClassName: 'text-sm text-gray-500'
+    }
+  }),
+  columnHelper.accessor((doc) => doc.createdAt, {
+    id: 'uploadedAt',
+    header: 'Uploaded At',
+    cell: ({ row: { original: doc } }) =>
+      doc.createdAt ? moment(doc.createdAt).format('DD MMM, YYYY') : '-',
+    meta: {
+      headerClassName: 'w-[15%] font-semibold text-gray-900',
+      cellClassName: 'text-sm text-gray-500'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: doc }, table }) => {
+      const { handleViewDocument, handleOpenEdit, handleDelete } =
+        table.options.meta!;
+
+      return (
+        <div className="flex justify-end gap-2">
+          {doc.documentUrl &&
+            doc.documentUrl.length > 0 &&
+            (doc.documentUrl.length === 1 ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleViewDocument(doc.documentUrl[0])}
+                title="View Document"
+                className="text-xs"
+              >
+                Document
+              </Button>
+            ) : (
+              doc.documentUrl.map((url, idx) => (
+                <Button
+                  key={idx}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleViewDocument(url)}
+                  title={`View Document ${idx + 1}`}
+                  className="text-xs"
+                >
+                  Document {idx + 1}
+                </Button>
+              ))
+            ))}
+          <Button size="icon" onClick={() => handleOpenEdit(doc)} title="Edit">
+            <Pencil className="h-4 w-4" />
+          </Button>
+          <Button
+            size="icon"
+            onClick={() => handleDelete(doc._id)}
+            title="Delete"
+            variant={'destructive'}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right'
+    }
+  })
+]);
 
 export default function EmployeeDocumentTab() {
   const { eid } = useParams();
@@ -1006,103 +1106,14 @@ export default function EmployeeDocumentTab() {
             </p>
           </div>
         ) : (
-          <Table>
-            <TableHeader className="bg-gray-50">
-              <TableRow>
-                <TableHead className="w-[35%] font-semibold text-gray-900">
-                  Document Title
-                </TableHead>
-                <TableHead className="w-[20%] font-semibold text-gray-900">
-                  Note
-                </TableHead>
-                <TableHead className="w-[15%] font-semibold text-gray-900">
-                  Uploaded At
-                </TableHead>
-                <TableHead className="text-right font-semibold text-gray-900">
-                  Actions
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {documents.map((doc) => {
-                return (
-                  <TableRow key={doc._id} className="hover:bg-gray-50">
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
-                          <FileText className="h-4 w-4 text-blue-600" />
-                        </div>
-                        <div>
-                          <span className="font-medium text-gray-900">
-                            {doc.documentTitle}
-                          </span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm text-gray-500">
-                      {doc.note ? (
-                        <span className="line-clamp-2">{doc.note}</span>
-                      ) : (
-                        <span className="text-gray-300">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm text-gray-500">
-                      {doc.createdAt
-                        ? moment(doc.createdAt).format('DD MMM, YYYY')
-                        : '-'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        {doc.documentUrl &&
-                          doc.documentUrl.length > 0 &&
-                          (doc.documentUrl.length === 1 ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                handleViewDocument(doc.documentUrl[0])
-                              }
-                              title="View Document"
-                              className="text-xs"
-                            >
-                              Document
-                            </Button>
-                          ) : (
-                            doc.documentUrl.map((url, idx) => (
-                              <Button
-                                key={idx}
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleViewDocument(url)}
-                                title={`View Document ${idx + 1}`}
-                                className="text-xs"
-                              >
-                                Document {idx + 1}
-                              </Button>
-                            ))
-                          ))}
-                        <Button
-                          size="icon"
-                          onClick={() => handleOpenEdit(doc)}
-                          title="Edit"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          onClick={() => handleDelete(doc._id)}
-                          title="Delete"
-                          variant={'destructive'}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={documents}
+            meta={{ handleViewDocument, handleOpenEdit, handleDelete }}
+            getRowId={(doc) => doc._id}
+            rowClassName="hover:bg-gray-50"
+            headerClassName="bg-gray-50"
+          />
         )}
       </div>
 

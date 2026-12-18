@@ -2,19 +2,63 @@ import { useEffect, useState } from 'react';
 import { Pen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { Input } from '@/components/ui/input';
 import { useNavigate } from 'react-router-dom';
+
+interface TableMeta {
+  handleEdit: (recruitment: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((rec) => `${rec.applicantId?.firstName ?? ''} ${rec.applicantId?.lastName ?? ''}`.trim(), {
+    id: 'name',
+    meta: { sortKey: 'applicantId.firstName,applicantId.lastName' },
+    header: 'Name',
+    cell: ({ row: { original: rec } }) => (
+      <>
+        {rec.applicantId?.title || ''} {rec.applicantId?.firstName || ''}{' '}
+        {rec.applicantId?.initial || ''} {rec.applicantId?.lastName || ''}
+      </>
+    )
+  }),
+  columnHelper.accessor((rec) => rec.applicantId?.vacancyId?.title, {
+    id: 'vacancy',
+    meta: { sortKey: 'applicantId.vacancyId.title' },
+    header: 'Vacancy',
+    cell: ({ row: { original: rec } }) => (
+      <>{rec.applicantId?.vacancyId?.title || ''} </>
+    )
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: rec }, table }) => {
+      const { handleEdit } = table.options.meta!;
+
+      return (
+        <Button
+          variant="ghost"
+          className="border-none bg-theme text-white hover:bg-theme/90"
+          size="icon"
+          onClick={() => handleEdit(rec)}
+        >
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export default function Recruitment() {
   const [recruitments, setRecruitments] = useState<any[]>([]);
@@ -23,6 +67,12 @@ export default function Recruitment() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(10);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const navigate = useNavigate();
 
@@ -33,6 +83,7 @@ export default function Recruitment() {
         params: {
           page,
           limit,
+          sort,
           ...(search ? { searchTerm: search } : {})
         }
       });
@@ -58,8 +109,8 @@ export default function Recruitment() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
 
 
@@ -96,35 +147,13 @@ export default function Recruitment() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Vacancy</TableHead>
-                
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {recruitments.map((rec) => (
-                <TableRow key={rec._id}>
-                 
-                  <TableCell>{rec.applicantId?.title || ''} {rec.applicantId?.firstName || ''} {rec.applicantId?.initial || ''} {rec.applicantId?.lastName || ''}</TableCell>
-                  <TableCell>{rec.applicantId?.vacancyId?.title || ''} </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      className="border-none bg-theme text-white hover:bg-theme/90"
-                      size="icon"
-                      onClick={() => handleEdit(rec)}
-                    >
-                      <Pen className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={recruitments}
+            serverSort={serverSort}
+            meta={{ handleEdit }}
+            getRowId={(rec) => rec._id}
+          />
         )}
         <DynamicPagination
           pageSize={entriesPerPage}

@@ -3,13 +3,11 @@ import { Plus, Trash2, Edit, Calendar as CalendarIcon } from 'lucide-react';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import {
-  Table,
-  TableBody,
-  TableHeader,
-  TableCell,
-  TableHead,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  OLDEST_FIRST
+} from '@/components/shared/data-grid';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -39,6 +37,66 @@ interface ApiResponse {
     result: BankHoliday[];
   };
 }
+
+interface TableMeta {
+  formatDate: (dateString: string) => string;
+  handleEditClick: (holiday: BankHoliday) => void;
+  handleDeleteHoliday: (id: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<BankHoliday, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((holiday) => holiday.title, {
+    id: 'title',
+    header: 'Title',
+    meta: { cellClassName: 'font-medium' }
+  }),
+  columnHelper.accessor((holiday) => new Date(holiday.date), {
+    id: 'date',
+    header: 'Date',
+    cell: ({ row: { original: holiday }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(holiday.date);
+    }
+  }),
+  columnHelper.accessor((holiday) => holiday.year, {
+    id: 'year',
+    header: 'Year'
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: holiday }, table }) => {
+      const { handleEditClick, handleDeleteHoliday } = table.options.meta!;
+
+      return (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="default"
+            size="icon"
+            onClick={() => handleEditClick(holiday)}
+            title="Edit holiday"
+            className="bg-theme text-white hover:bg-theme/90"
+          >
+            <Edit className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="default"
+            size="icon"
+            onClick={() => handleDeleteHoliday(holiday._id)}
+            title="Delete holiday"
+            className="bg-destructive text-white hover:bg-destructive/90"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 function BankHolidayPage() {
   const [holidays, setHolidays] = useState<BankHoliday[]>([]);
@@ -291,63 +349,24 @@ const user = useSelector((state: any) => state.auth.user);
 
         {/* Holidays Table */}
         <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Title</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Year</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoadingHolidays ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center">
-                    <BlinkingDots size="medium" color="bg-theme" />
-                  </TableCell>
-                </TableRow>
+          <DataGrid
+            columns={columns}
+            data={holidays}
+            meta={{ formatDate, handleEditClick, handleDeleteHoliday }}
+            initialSorting={OLDEST_FIRST}
+            getRowId={(holiday) => holiday._id}
+            placeholder={
+              isLoadingHolidays ? (
+                <DataGridMessage className="h-24 text-center">
+                  <BlinkingDots size="medium" color="bg-theme" />
+                </DataGridMessage>
               ) : holidays.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center text-gray-500">
-                    No holidays found for {selectedYear}. Add one using the button above.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                holidays
-                  .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-                  .map((holiday) => (
-                    <TableRow key={holiday._id}>
-                      <TableCell className="font-medium">{holiday.title}</TableCell>
-                      <TableCell>{formatDate(holiday.date)}</TableCell>
-                      <TableCell>{holiday.year}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            variant="default"
-                            size="icon"
-                            onClick={() => handleEditClick(holiday)}
-                            title="Edit holiday"
-                            className="bg-theme text-white hover:bg-theme/90"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="default"
-                            size="icon"
-                            onClick={() => handleDeleteHoliday(holiday._id)}
-                            title="Delete holiday"
-                            className="bg-destructive text-white hover:bg-destructive/90"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-              )}
-            </TableBody>
-          </Table>
+                <DataGridMessage className="h-24 text-center text-gray-500">
+                  No holidays found for {selectedYear}. Add one using the button above.
+                </DataGridMessage>
+              ) : null
+            }
+          />
         </div>
       </div>
     </div>

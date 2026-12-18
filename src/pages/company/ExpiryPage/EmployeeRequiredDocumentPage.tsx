@@ -8,13 +8,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -29,6 +26,69 @@ interface EmployeeDocData {
   missingDocuments: string[];
   status: string;
 }
+
+interface TableMeta {
+  handleEmployeeClick: (employeeId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<EmployeeDocData, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((emp) => `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: emp } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900">
+          {emp.firstName} {emp.lastName}
+        </span>
+        <span className="text-sm text-gray-500">{emp.email}</span>
+      </div>
+    ),
+    meta: {
+      headerClassName: 'font-semibold text-gray-900',
+      cellClassName: 'align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'status',
+    header: 'Status',
+    cell: () => (
+      <Badge className="border-red-200 bg-red-100 text-red-800 hover:bg-red-100">
+        <AlertCircle className="mr-1 h-3 w-3" />
+        Action Required
+      </Badge>
+    ),
+    meta: {
+      headerClassName: 'font-semibold text-gray-900',
+      cellClassName: 'align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: emp }, table }) => {
+      const { handleEmployeeClick } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleEmployeeClick(emp._id);
+          }}
+          className="bg-theme text-white hover:bg-theme/90"
+        >
+          Update
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right align-top'
+    }
+  })
+]);
 
 const EmployeeRequiredDocumentPage = () => {
   const navigate = useNavigate();
@@ -108,72 +168,24 @@ const EmployeeRequiredDocumentPage = () => {
             </div>
           ) : (
             <div className="">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="font-semibold text-gray-900">
-                      Employee
-                    </TableHead>
-                   
-                    <TableHead className="font-semibold text-gray-900">
-                      Status
-                    </TableHead>
-                    <TableHead className="text-right font-semibold text-gray-900">
-                      Action
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={4} className="h-32 text-center">
-                        <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
-                          <CheckCircle2 className="h-8 w-8 text-green-500/50" />
-                          <p>All employees have uploaded required documents.</p>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    data.map((emp) => (
-                      <TableRow
-                        key={emp._id}
-                        className="cursor-pointer transition-colors hover:bg-gray-50"
-                        onClick={() => handleEmployeeClick(emp._id)}
-                      >
-                        <TableCell className="align-top">
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {emp.firstName} {emp.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {emp.email}
-                            </span>
-                          </div>
-                        </TableCell>
-                        
-                        <TableCell className="align-top">
-                          <Badge className="border-red-200 bg-red-100 text-red-800 hover:bg-red-100">
-                            <AlertCircle className="mr-1 h-3 w-3" />
-                            Action Required
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right align-top">
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEmployeeClick(emp._id);
-                            }}
-                            className="bg-theme text-white hover:bg-theme/90"
-                          >
-                            Update
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={data}
+                meta={{ handleEmployeeClick }}
+                getRowId={(emp) => emp._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(emp) => ({ onClick: () => handleEmployeeClick(emp._id) })}
+                placeholder={
+                  data.length === 0 ? (
+                    <DataGridMessage className="h-32 text-center">
+                      <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
+                        <CheckCircle2 className="h-8 w-8 text-green-500/50" />
+                        <p>All employees have uploaded required documents.</p>
+                      </div>
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

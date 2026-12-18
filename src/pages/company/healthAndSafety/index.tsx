@@ -11,13 +11,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -96,6 +93,88 @@ interface HealthSafetyRecord {
   others?: string;
 }
 
+interface TableMeta {
+  getStatusBadge: any;
+  navigate: any;
+  handleDeleteRecord: (recordId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<HealthSafetyRecord, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((record) => record.title, {
+    id: 'recordTitle',
+    header: 'Record Title',
+    meta: { sortKey: 'title', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((record) => record.startDate, {
+    id: 'startDate',
+    meta: { sortKey: 'startDate' },
+    header: 'Start Date',
+    cell: ({ row: { original: record } }) =>
+      record.startDate ? moment(record.startDate).format('DD MMM, YYYY') : '-'
+  }),
+  columnHelper.accessor((record) => record.expiryDate, {
+    id: 'expiryDate',
+    meta: { sortKey: 'expiryDate' },
+    header: 'Expiry Date',
+    cell: ({ row: { original: record } }) =>
+      record.expiryDate ? moment(record.expiryDate).format('DD MMM, YYYY') : '-'
+  }),
+  columnHelper.accessor((record) => record.expiryDate, {
+    id: 'status',
+    meta: { sortKey: 'expiryDate' },
+    header: 'Status',
+    cell: ({ row: { original: record }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(record.expiryDate);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: record }, table }) => {
+      const { navigate, handleDeleteRecord } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button size="sm" onClick={() => navigate(`${record._id}`)}>
+            View Details
+          </Button>
+
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" size="sm">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action cannot be undone. This will permanently delete
+                  this record and remove its data from our servers.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-red-500 text-white hover:bg-red-600"
+                  onClick={() => handleDeleteRecord(record._id)}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function HealthAndSafetyPage() {
   const { id } = useParams(); // companyId
   const navigate = useNavigate();
@@ -112,6 +191,12 @@ export default function HealthAndSafetyPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [searchTick, setSearchTick] = useState(0);
 
@@ -201,6 +286,7 @@ export default function HealthAndSafetyPage() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(searchTerm ? { searchTerm } : {}),
           ...(filterStartDate
@@ -226,7 +312,7 @@ export default function HealthAndSafetyPage() {
 
   useEffect(() => {
     fetchRecords(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage, searchTick]);
+  }, [currentPage, entriesPerPage, sort, searchTick]);
 
   useEffect(() => {
     if (dialogOpen) {
@@ -524,78 +610,13 @@ export default function HealthAndSafetyPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Record Title</TableHead>
-                <TableHead>Start Date</TableHead>
-                <TableHead>Expiry Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {records.map((record) => (
-                <TableRow key={record._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {record.title}
-                  </TableCell>
-                  <TableCell>
-                    {record.startDate
-                      ? moment(record.startDate).format('DD MMM, YYYY')
-                      : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {record.expiryDate
-                      ? moment(record.expiryDate).format('DD MMM, YYYY')
-                      : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {getStatusBadge(record.expiryDate)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => navigate(`${record._id}`)}
-                      >
-                        View Details
-                      </Button>
-
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="destructive" size="sm">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>
-                              Are you absolutely sure?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This action cannot be undone. This will
-                              permanently delete this record and remove its data
-                              from our servers.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-red-500 text-white hover:bg-red-600"
-                              onClick={() => handleDeleteRecord(record._id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={records}
+            serverSort={serverSort}
+            meta={{ getStatusBadge, navigate, handleDeleteRecord }}
+            getRowId={(record) => record._id}
+          />
         )}
 
         {totalPages > 1 && (

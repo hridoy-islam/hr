@@ -5,13 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +48,178 @@ interface OptionType {
   label: string;
 }
 
+const getAuditStatus = (audit: any) => {
+  if (audit.status === 'completed') {
+    return {
+      label: 'Completed',
+      className: 'bg-green-100 text-green-800 border-green-200'
+    };
+  }
+  if (audit.status === 'hold') {
+    return {
+      label: 'Hold',
+      className: 'bg-amber-100 text-amber-800 border-amber-200'
+    };
+  }
+  if (
+    audit.nextCheckDate &&
+    moment(audit.nextCheckDate)
+      .startOf('day')
+      .isBefore(moment().startOf('day'))
+  ) {
+    return {
+      label: 'Due',
+      className: 'bg-red-100 text-red-800 border-red-200'
+    };
+  }
+  return {
+    label: 'Active',
+    className: 'bg-blue-100 text-blue-800 border-blue-200'
+  };
+};
+
+const employeeName = (audit: any) => {
+  const emp = audit.employeeId;
+  if (!emp) return '-';
+  if (typeof emp === 'object') {
+    return `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim() || emp.name;
+  }
+  return '-';
+};
+
+interface TableMeta {
+  navigate: any;
+  companyId: string | undefined;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((audit) => employeeName(audit), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: audit }, table }) => {
+
+      return employeeName(audit);
+    },
+    meta: {
+      sortKey: 'employeeId.firstName,employeeId.lastName',
+      cellClassName: 'font-medium text-black',
+      cellProps: ({ row: { original: audit }, table }) => {
+        const { navigate, companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${companyId}/audit/view/${audit._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((audit) => audit.serviceUserId?.name, {
+    id: 'serviceUser',
+    header: 'Service User',
+    cell: ({ row: { original: audit } }) => audit.serviceUserId?.name || '-',
+    meta: {
+      sortKey: 'serviceUserId.name',
+      cellProps: ({ row: { original: audit }, table }) => {
+        const { navigate, companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${companyId}/audit/view/${audit._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((audit) => audit.auditTypeId?.title, {
+    id: 'auditType',
+    meta: { sortKey: 'auditTypeId.title' },
+    header: 'Audit Type',
+    cell: ({ row: { original: audit } }) => audit.auditTypeId?.title || '-'
+  }),
+  columnHelper.accessor((audit) => audit.auditDate, {
+    id: 'auditDate',
+    header: 'Audit Date',
+    cell: ({ row: { original: audit } }) =>
+      audit.auditDate ? moment(audit.auditDate).format('DD MMM YYYY') : '-',
+    meta: {
+      sortKey: 'auditDate',
+      cellProps: ({ row: { original: audit }, table }) => {
+        const { navigate, companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${companyId}/audit/view/${audit._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((audit) => audit.nextCheckDate, {
+    id: 'nextCheckDate',
+    header: 'Next Check Date',
+    cell: ({ row: { original: audit } }) =>
+      audit.nextCheckDate
+        ? moment(audit.nextCheckDate).format('DD MMM YYYY')
+        : '-',
+    meta: {
+      sortKey: 'nextCheckDate',
+      cellProps: ({ row: { original: audit }, table }) => {
+        const { navigate, companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${companyId}/audit/view/${audit._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((audit) => getAuditStatus(audit).label, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: audit }, table }) => {
+      const status = getAuditStatus(audit);
+      return (
+        <Badge variant="outline" className={status.className}>
+          {status.label}
+        </Badge>
+      );
+    },
+    meta: {
+      sortKey: 'statusLabel',
+      cellProps: ({ row: { original: audit }, table }) => {
+        const { navigate, companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            navigate(`/company/${companyId}/audit/view/${audit._id}`)
+        };
+      }
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: audit }, table }) => {
+      const { navigate, companyId } = table.options.meta!;
+
+      return (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            onClick={() =>
+              navigate(`/company/${companyId}/audit/view/${audit._id}`)
+            }
+          >
+            <Eye className="mr-1 h-4 w-4" />
+            View
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function CompanyAuditPage() {
   const { id: companyId } = useParams<{ id: string }>();
   const { toast } = useToast();
@@ -63,6 +232,12 @@ export default function CompanyAuditPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   // Filter options
   const [employees, setEmployees] = useState<OptionType[]>([]);
@@ -108,6 +283,7 @@ export default function CompanyAuditPage() {
       const params: any = {
         page,
         limit,
+        sort,
         companyId
       };
       if (selectedEmployee) params.employeeId = selectedEmployee.value;
@@ -188,7 +364,7 @@ export default function CompanyAuditPage() {
 
   useEffect(() => {
     fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     setCurrentPage(1);
@@ -205,51 +381,12 @@ export default function CompanyAuditPage() {
     fetchData(1, entriesPerPage);
   };
 
-  const getAuditStatus = (audit: any) => {
-    if (audit.status === 'completed') {
-      return {
-        label: 'Completed',
-        className: 'bg-green-100 text-green-800 border-green-200'
-      };
-    }
-    if (audit.status === 'hold') {
-      return {
-        label: 'Hold',
-        className: 'bg-amber-100 text-amber-800 border-amber-200'
-      };
-    }
-    if (
-      audit.nextCheckDate &&
-      moment(audit.nextCheckDate)
-        .startOf('day')
-        .isBefore(moment().startOf('day'))
-    ) {
-      return {
-        label: 'Due',
-        className: 'bg-red-100 text-red-800 border-red-200'
-      };
-    }
-    return {
-      label: 'Active',
-      className: 'bg-blue-100 text-blue-800 border-blue-200'
-    };
-  };
-
   const statusOptions: OptionType[] = [
     { value: 'active', label: 'Active' },
     { value: 'hold', label: 'Hold' },
     { value: 'due', label: 'Due' },
     { value: 'completed', label: 'Completed' }
   ];
-
-  const employeeName = (audit: any) => {
-    const emp = audit.employeeId;
-    if (!emp) return '-';
-    if (typeof emp === 'object') {
-      return `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim() || emp.name;
-    }
-    return '-';
-  };
 
   const submitComplete = async () => {
     if (!completeAudit) return;
@@ -411,97 +548,14 @@ export default function CompanyAuditPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Service User</TableHead>
-                <TableHead>Audit Type</TableHead>
-                <TableHead>Audit Date</TableHead>
-                <TableHead>Next Check Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {audits.map((audit) => {
-                const status = getAuditStatus(audit);
-                return (
-                  <TableRow key={audit._id} className='cursor-pointer'>
-                    <TableCell
-                      className="font-medium text-black"
-                      onClick={() =>
-                        navigate(
-                          `/company/${companyId}/audit/view/${audit._id}`
-                        )
-                      }
-                    >
-                      {employeeName(audit)}
-                    </TableCell>
-                    <TableCell
-                      onClick={() =>
-                        navigate(
-                          `/company/${companyId}/audit/view/${audit._id}`
-                        )
-                      }
-                    >
-                      {audit.serviceUserId?.name || '-'}
-                    </TableCell>
-                    <TableCell>{audit.auditTypeId?.title || '-'}</TableCell>
-                    <TableCell
-                      onClick={() =>
-                        navigate(
-                          `/company/${companyId}/audit/view/${audit._id}`
-                        )
-                      }
-                    >
-                      {audit.auditDate
-                        ? moment(audit.auditDate).format('DD MMM YYYY')
-                        : '-'}
-                    </TableCell>
-                    <TableCell
-                      onClick={() =>
-                        navigate(
-                          `/company/${companyId}/audit/view/${audit._id}`
-                        )
-                      }
-                    >
-                      {audit.nextCheckDate
-                        ? moment(audit.nextCheckDate).format('DD MMM YYYY')
-                        : '-'}
-                    </TableCell>
-                    <TableCell
-                      onClick={() =>
-                        navigate(
-                          `/company/${companyId}/audit/view/${audit._id}`
-                        )
-                      }
-                    >
-                      <Badge variant="outline" className={status.className}>
-                        {status.label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            navigate(
-                              `/company/${companyId}/audit/view/${audit._id}`
-                            )
-                          }
-                        >
-                          <Eye className="mr-1 h-4 w-4" />
-                          View
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={audits}
+            serverSort={serverSort}
+            meta={{ navigate, companyId }}
+            getRowId={(audit) => audit._id}
+            rowClassName="cursor-pointer"
+          />
         )}
 
         {totalPages > 1 && (

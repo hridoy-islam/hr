@@ -5,13 +5,10 @@ import moment from 'moment';
 import { pdf, Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
+import { TableCell, TableRow } from '@/components/ui/table';
 import {
   Dialog,
   DialogContent,
@@ -157,6 +154,89 @@ const BatchSummaryPayrollPDF = ({
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
+interface TableMeta {
+  navigate: any;
+  companyId: string | undefined;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => row.payrollNumber, {
+    id: 'payrollNumber',
+    header: 'Payroll Number',
+    meta: {
+      headerClassName: 'font-bold text-black',
+      cellClassName: 'font-medium'
+    }
+  }),
+  columnHelper.accessor((row) => row.empName, {
+    id: 'employeeName',
+    header: 'Employee Name',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex flex-col  gap-1 ">
+        {row.empName}{' '}
+        {row.contract && (
+          <>
+            <span className="text-xs text-orange-500 font-semibold">
+              Contracted Salary
+            </span>
+          </>
+        )}
+      </div>
+    ),
+    meta: { headerClassName: 'font-bold text-black' }
+  }),
+  columnHelper.accessor((row) => row.designations, {
+    id: 'designation',
+    header: 'Designation',
+    meta: {
+      headerClassName: 'font-bold text-black',
+      cellClassName: 'text-gray-600'
+    }
+  }),
+  columnHelper.accessor((row) => row.totalMinutesWorked, {
+    id: 'hoursWorked',
+    header: 'Hours Worked',
+    cell: ({ row: { original: row } }) =>
+      `${Math.floor(row.totalMinutesWorked / 60)}:${(row.totalMinutesWorked % 60).toString().padStart(2, '0')}`,
+    meta: { headerClassName: 'font-bold text-black' }
+  }),
+  columnHelper.accessor((row) => row.grandTotal, {
+    id: 'totalAmount',
+    header: 'Total Amount',
+    cell: ({ row: { original: row } }) => row.grandTotal.toFixed(2),
+    meta: {
+      headerClassName: 'font-bold text-right text-black',
+      cellClassName: 'font-semibold text-right'
+    }
+  }),
+  columnHelper.display({
+    id: 'view',
+    header: 'View',
+    cell: ({ row: { original: row }, table }) => {
+      const { navigate, companyId } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          title="View Details"
+          onClick={(e) => {
+            e.stopPropagation();
+            navigate(`/company/${companyId}/payroll/${row._id}`);
+          }}
+        >
+          <Eye className="mr-2 h-4 w-4" /> Detail Report
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'font-bold text-center text-black',
+      cellClassName: 'text-center'
+    }
+  })
+]);
 
 const BatchPayrollDetails = () => {
   const { id: companyId } = useParams();
@@ -553,57 +633,32 @@ const BatchPayrollDetails = () => {
                 <div className="absolute inset-0 bg-white/40 z-10 flex items-center justify-center rounded cursor-not-allowed" />
               )}
               
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="font-bold text-black">Payroll Number</TableHead>
-                    <TableHead className="font-bold text-black">Employee Name</TableHead>
-                    <TableHead className="font-bold text-black">Designation</TableHead>
-                    <TableHead className="font-bold text-black">Hours Worked</TableHead>
-                    <TableHead className="font-bold text-right text-black">Total Amount</TableHead>
-                    <TableHead className="font-bold text-center text-black">View</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {processedBatches.map((row) => (
-                    <TableRow onClick={() => navigate(`/company/${companyId}/payroll/${row._id}`)} key={row._id} className="cursor-pointer border-b border-gray-200">
-                      <TableCell className="font-medium">{row.payrollNumber}</TableCell>
-                      <TableCell ><div className='flex flex-col  gap-1 '>{row.empName} {row.contract && <><span className='text-xs text-orange-500 font-semibold'>Contracted Salary</span></>}</div></TableCell>
-                      <TableCell className="text-gray-600">{row.designations}</TableCell>
-                      <TableCell>
-                        {/* ---> FIX: Always show hours worked on the table */}
-                        {`${Math.floor(row.totalMinutesWorked / 60)}:${(row.totalMinutesWorked % 60).toString().padStart(2, '0')}`}
+              <DataGrid
+                columns={columns}
+                data={processedBatches}
+                meta={{ navigate, companyId }}
+                getRowId={(row) => row._id}
+                rowClassName="cursor-pointer border-b border-gray-200"
+                rowProps={(row) => ({
+                  onClick: () => navigate(`/company/${companyId}/payroll/${row._id}`)
+                })}
+                footer={
+                  <>
+                    <TableRow className="border-t-2 border-gray-300 bg-gray-50 font-bold hover:bg-gray-50">
+                      <TableCell colSpan={3} className="text-base text-right text-gray-900">
+                        Total
                       </TableCell>
-                      <TableCell className="font-semibold text-right">
-                        {row.grandTotal.toFixed(2)}
+                      <TableCell className="text-base text-gray-900">
+                        {overallHoursStr}
                       </TableCell>
-                      <TableCell className="text-center">
-                        <Button 
-                          size="sm" 
-                          title="View Details"
-                          onClick={(e) => {
-                            e.stopPropagation(); 
-                            navigate(`/company/${companyId}/payroll/${row._id}`);
-                          }}
-                        >
-                          <Eye className="mr-2 h-4 w-4" /> Detail Report
-                        </Button>
+                      <TableCell className="text-base text-right text-gray-900">
+                        {overallGrandTotal.toFixed(2)}
                       </TableCell>
+                      <TableCell></TableCell>
                     </TableRow>
-                  ))}
-                  
-                  {/* ── Grand Total Row ── */}
-                  <TableRow className="border-t-2 border-gray-300 bg-gray-50 font-bold hover:bg-gray-50">
-                    <TableCell colSpan={3} className="text-base text-right text-gray-900">Total</TableCell>
-                    <TableCell className="text-base text-gray-900">{overallHoursStr}</TableCell>
-                    <TableCell className="text-base text-right text-gray-900">
-                      {overallGrandTotal.toFixed(2)}
-                    </TableCell>
-                    <TableCell></TableCell>
-                  </TableRow>
-                  
-                </TableBody>
-              </Table>
+                  </>
+                }
+              />
             </div>
           )}
         </div>

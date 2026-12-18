@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Select from 'react-select';
 import DatePicker from 'react-datepicker';
@@ -16,6 +16,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
+import {
+  createGridColumnHelper,
+  DataGrid,
+  type GridColumn
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import {
@@ -41,6 +46,7 @@ import { CleaningReportPDF } from './CleaningReportPDF';
 import {
   areaGrid,
   CleaningGrid,
+  CleaningGridRow,
   fetchAreaGrid
 } from '../components/buildGrid';
 
@@ -54,6 +60,87 @@ const ALL_EMPLOYEES: SelectOption = { value: '', label: 'All employees' };
 
 const pickerClass =
   'h-10 w-full rounded-md border border-gray-200 pl-9 pr-3 text-sm text-black focus:border-theme focus:outline-none';
+
+const columnHelper = createGridColumnHelper<CleaningGridRow>();
+
+const dayColumn = (key: string): GridColumn<CleaningGridRow> => {
+  const label = columnLabel(key);
+  return columnHelper.accessor((row) => row.cells[key], {
+    id: key,
+    enableSorting: false,
+    header: () => (
+      <>
+        <span className="block text-[10px] font-normal">{label.top}</span>
+        <span className="block">{label.bottom}</span>
+      </>
+    ),
+    cell: ({ getValue }) => {
+      const cell = getValue();
+      return (
+        <span
+          className={cn(
+            'mx-auto flex h-5 w-5 items-center justify-center rounded border',
+            cell
+              ? 'border-emerald-500 bg-emerald-50 text-emerald-600'
+              : 'border-gray-300 bg-white'
+          )}
+        >
+          {cell && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+        </span>
+      );
+    },
+    meta: {
+      headerClassName:
+        'min-w-[36px] border-b border-r border-gray-200 px-1 py-1.5 text-center font-semibold',
+      cellClassName: 'border-b border-r border-gray-200 p-1 text-center',
+      cellProps: ({ row }) => ({ title: row.original.cells[key]?.tip })
+    }
+  });
+};
+
+// A column per day. More than one month puts the days under month headings
+const buildColumns = (grid: CleaningGrid): GridColumn<CleaningGridRow>[] => {
+  const groups = monthGroups(grid.columns);
+  const days = grid.columns.map(dayColumn);
+  let start = 0;
+
+  return [
+    columnHelper.accessor('title', {
+      header: grid.firstColumn,
+      cell: ({ row: { original: row } }) => (
+        <>
+          <span className="block break-words">{row.title}</span>
+          {row.subtitle && (
+            <span className="block break-words text-[11px] font-normal">
+              {row.subtitle}
+            </span>
+          )}
+        </>
+      ),
+      meta: {
+        headerClassName:
+          'sticky left-0 z-20 min-w-[140px] border-b border-r border-gray-200 bg-gray-100 px-3 py-2 text-left font-bold sm:min-w-[200px]',
+        cellClassName:
+          'sticky left-0 z-10 border-b border-r border-gray-200 bg-inherit px-3 py-2 font-semibold'
+      }
+    }),
+    ...(groups.length > 1
+      ? groups.map((group) => {
+          const columns = days.slice(start, start + group.span);
+          start += group.span;
+          return columnHelper.group({
+            id: group.label,
+            header: group.label,
+            columns,
+            meta: {
+              headerClassName:
+                'border-b border-r border-gray-200 px-2 py-1.5 text-center font-semibold'
+            }
+          });
+        })
+      : days)
+  ];
+};
 
 export default function CleaningReportPage() {
   const { id } = useParams(); // companyId
@@ -71,6 +158,7 @@ export default function CleaningReportPage() {
   const [companyName, setCompanyName] = useState('');
 
   const [grid, setGrid] = useState<CleaningGrid | null>(null);
+  const columns = useMemo(() => (grid ? buildColumns(grid) : []), [grid]);
   const [meta, setMeta] = useState<CleaningReportMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -240,7 +328,6 @@ export default function CleaningReportPage() {
 
   const renderGrid = () => {
     if (!grid || !meta) return null;
-    const groups = monthGroups(grid.columns);
 
     return (
       <div className="space-y-3">
@@ -297,86 +384,15 @@ export default function CleaningReportPage() {
         ) : (
           // Scrolls sideways on small screens with the first column pinned
           <div className="overflow-x-auto rounded-xl border border-gray-200">
-            <table className="w-full border-collapse text-xs text-black">
-              <thead>
-                {groups.length > 1 && (
-                  <tr className="bg-gray-100">
-                    <th className="sticky left-0 z-20 border-b border-r border-gray-200 bg-gray-100" />
-                    {groups.map((group) => (
-                      <th
-                        key={group.label}
-                        colSpan={group.span}
-                        className="border-b border-r border-gray-200 px-2 py-1.5 text-center font-semibold"
-                      >
-                        {group.label}
-                      </th>
-                    ))}
-                  </tr>
-                )}
-                <tr className="bg-gray-100">
-                  <th className="sticky left-0 z-20 min-w-[140px] border-b border-r border-gray-200 bg-gray-100 px-3 py-2 text-left font-bold sm:min-w-[200px]">
-                    {grid.firstColumn}
-                  </th>
-                  {grid.columns.map((key) => {
-                    const label = columnLabel(key);
-                    return (
-                      <th
-                        key={key}
-                        className="min-w-[36px] border-b border-r border-gray-200 px-1 py-1.5 text-center font-semibold"
-                      >
-                        <span className="block text-[10px] font-normal">
-                          {label.top}
-                        </span>
-                        <span className="block">{label.bottom}</span>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {grid.rows.map((row, rowIndex) => {
-                  const stripe = rowIndex % 2 === 1 ? 'bg-gray-50' : 'bg-white';
-                  return (
-                    <tr key={row.key} className={stripe}>
-                      <td
-                        className={cn(
-                          'sticky left-0 z-10 border-b border-r border-gray-200 px-3 py-2 font-semibold',
-                          stripe
-                        )}
-                      >
-                        <span className="block break-words">{row.title}</span>
-                        {row.subtitle && (
-                          <span className="block break-words text-[11px] font-normal">
-                            {row.subtitle}
-                          </span>
-                        )}
-                      </td>
-                      {grid.columns.map((key) => {
-                        const cell = row.cells[key];
-                        return (
-                          <td
-                            key={key}
-                            title={cell?.tip}
-                            className="border-b border-r border-gray-200 p-1 text-center"
-                          >
-                            <span
-                              className={cn(
-                                'mx-auto flex h-5 w-5 items-center justify-center rounded border',
-                                cell
-                                  ? 'border-emerald-500 bg-emerald-50 text-emerald-600'
-                                  : 'border-gray-300 bg-white'
-                              )}
-                            >
-                              {cell && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-                            </span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <DataGrid
+              unstyled
+              columns={columns}
+              data={grid.rows}
+              getRowId={(row) => row.key}
+              rowClassName="bg-white even:bg-gray-50"
+              className="w-full border-collapse text-xs text-black"
+              headerRowClassName="bg-gray-100"
+            />
           </div>
         )}
       </div>

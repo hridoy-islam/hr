@@ -8,13 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -46,6 +42,50 @@ const elementSchema = z.object({
     .trim()
     .min(2, { message: 'Performance parameter is required' })
 });
+
+interface TableMeta {
+  renderActions: any;
+}
+
+const columnHelper = createGridColumnHelper<CleaningElement, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.display({
+    id: 'column1',
+    header: '#',
+    cell: ({ row: { index } }) => index + 1,
+    meta: {
+      headerClassName: 'w-12 font-semibold text-black',
+      cellClassName: 'text-black'
+    }
+  }),
+  columnHelper.accessor((row) => row.element, {
+    id: 'element',
+    header: 'Element',
+    meta: {
+      headerClassName: 'w-[30%] font-semibold text-black',
+      cellClassName: 'font-medium text-black'
+    }
+  }),
+  columnHelper.accessor((row) => row.performanceParameter, {
+    id: 'performanceParameter',
+    header: 'Performance Parameter',
+    meta: {
+      headerClassName: 'font-semibold text-black',
+      cellClassName: 'whitespace-pre-wrap text-sm leading-relaxed text-black'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: row }, table }) => {
+      const { renderActions } = table.options.meta!;
+
+      return renderActions(row);
+    },
+    meta: { headerClassName: 'w-44 text-right font-semibold text-black' }
+  })
+]);
 
 export default function AreaElementsPage() {
   const { id, aid } = useParams(); // companyId, areaId
@@ -231,32 +271,14 @@ export default function AreaElementsPage() {
       ) : (
         <>
           <div className="hidden overflow-hidden rounded-xl border border-gray-200 md:block">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gray-50 hover:bg-gray-50">
-                  <TableHead className="w-12 font-semibold text-black">#</TableHead>
-                  <TableHead className="w-[30%] font-semibold text-black">Element</TableHead>
-                  <TableHead className="font-semibold text-black">
-                    Performance Parameter
-                  </TableHead>
-                  <TableHead className="w-44 text-right font-semibold text-black">
-                    Actions
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {elements.map((row, index) => (
-                  <TableRow key={row._id} className="align-top">
-                    <TableCell className="text-black">{index + 1}</TableCell>
-                    <TableCell className="font-medium text-black">{row.element}</TableCell>
-                    <TableCell className="whitespace-pre-wrap text-sm leading-relaxed text-black">
-                      {row.performanceParameter}
-                    </TableCell>
-                    <TableCell>{renderActions(row)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={elements}
+              meta={{ renderActions }}
+              getRowId={(row) => row._id}
+              rowClassName="align-top"
+              headerRowClassName="bg-gray-50 hover:bg-gray-50"
+            />
           </div>
 
           <ul className="space-y-3 md:hidden">

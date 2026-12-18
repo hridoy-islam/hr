@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Select from 'react-select';
 import type { StylesConfig } from 'react-select';
 import {
@@ -22,13 +22,10 @@ import {
   DialogFooter
 } from '@/components/ui/dialog';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
 import { useSelector } from 'react-redux';
@@ -165,6 +162,180 @@ const DBS_STATUSES = [
   { value: 'expired', label: 'Expired' },
   { value: 'missing', label: 'Not Set' }
 ];
+
+interface TableMeta {
+  openHistory: (row: DbsMatrixRow) => void;
+}
+
+const columnHelper = createGridColumnHelper<DbsMatrixRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => `${row.employeeId?.firstName ?? ''} ${row.employeeId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex items-center space-x-3">
+        <img
+          src={row.employeeId.avatar || '/placeholder.jpg'}
+          alt="avatar"
+          className="h-9 w-9 rounded-full object-cover"
+        />
+        <div className="flex flex-col">
+          <span className="font-medium text-gray-900">
+            {row.employeeId.firstName} {row.employeeId.lastName}
+          </span>
+          <span className="text-sm text-gray-500">{row.employeeId.email}</span>
+        </div>
+      </div>
+    )
+  }),
+  columnHelper.accessor((row) => getDepartmentName(row), {
+    id: 'department',
+    header: 'Department',
+    cell: ({ row: { original: row } }) => getDepartmentName(row) || '—'
+  }),
+  columnHelper.accessor((row) => getDesignationName(row), {
+    id: 'designation',
+    header: 'Designation',
+    cell: ({ row: { original: row } }) => getDesignationName(row) || '—'
+  }),
+  columnHelper.accessor((row) => row.disclosureNumber, {
+    id: 'disclosure',
+    header: 'Disclosure #',
+    cell: ({ row: { original: row } }) => (
+      <span className="font-mono text-sm font-medium text-gray-700">
+        {row.disclosureNumber || '—'}
+      </span>
+    )
+  }),
+  columnHelper.accessor((row) => row.dateOfIssue, {
+    id: 'dateOfIssue',
+    header: 'Date of Issue',
+    cell: ({ row: { original: row } }) => (
+      <span className="text-sm text-gray-700">
+        {formatDate(row.dateOfIssue)}
+      </span>
+    )
+  }),
+  columnHelper.accessor((row) => row.expiryDate, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex items-center gap-2">
+        <Calendar className="h-4 w-4 text-gray-400" />
+        <span className="font-medium text-gray-700">
+          {formatDate(row.expiryDate)}
+        </span>
+      </div>
+    )
+  }),
+  columnHelper.accessor((row) => row.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: row } }) => getStatusBadge(row.status)
+  }),
+  columnHelper.display({
+    id: 'history',
+    header: 'History',
+    cell: ({ row: { original: row }, table }) => {
+      const { openHistory } = table.options.meta!;
+
+      return (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="bg-theme hover:bg-theme/90 text-white"
+          onClick={(e) => {
+            e.stopPropagation();
+            openHistory(row);
+          }}
+        >
+          <History className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
+interface HistoryTableMeta {
+  handleViewDocument: (url: string) => void;
+}
+
+const historyColumnHelper = createGridColumnHelper<
+  Record<string, any>,
+  HistoryTableMeta
+>();
+
+const historyColumns = historyColumnHelper.columns([
+  historyColumnHelper.accessor((log) => log.title, {
+    id: 'activity',
+    header: 'Activity',
+    cell: ({ row: { original: log } }) => log.title || 'Update',
+    meta: { cellClassName: 'font-medium text-gray-900' }
+  }),
+  historyColumnHelper.accessor((log) => typeof log.updatedBy === 'object' && log.updatedBy ? log.updatedBy.name || `${log.updatedBy.firstName ?? ''} ${log.updatedBy.lastName ?? ''}`.trim() : 'System', {
+    id: 'updatedBy',
+    header: 'Updated By',
+    cell: ({ row: { original: log } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium">
+          {typeof log.updatedBy === 'object' && log.updatedBy
+            ? log.updatedBy.name ||
+              `${log.updatedBy.firstName ?? ''} ${log.updatedBy.lastName ?? ''}`.trim()
+            : 'System'}
+        </span>
+        <span className="text-xs text-gray-500">{formatDate(log.date)}</span>
+      </div>
+    )
+  }),
+  historyColumnHelper.accessor((log) => new Date(log.date), {
+    id: 'date',
+    header: 'Date',
+    cell: ({ row: { original: log } }) => (
+      <span className="text-sm text-gray-600">{formatDate(log.date)}</span>
+    )
+  }),
+  historyColumnHelper.display({
+    id: 'documents',
+    header: 'Documents',
+    cell: ({ row: { original: log }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {Array.isArray(log.document) && log.document.length > 0 ? (
+            log.document.map((docUrl, idx) => (
+              <Button
+                key={idx}
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => handleViewDocument(docUrl)}
+              >
+                <Eye className="mr-1 h-3 w-3" />
+                {log.document!.length > 1 ? `Doc ${idx + 1}` : 'Document'}
+              </Button>
+            ))
+          ) : log.document && typeof log.document === 'string' ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={() => handleViewDocument(log.document as string)}
+            >
+              <Eye className="mr-1 h-3 w-3" />
+              Document
+            </Button>
+          ) : (
+            <span className="text-xs text-gray-400">-</span>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export const DbsMatrix = ({ moduleSelect }: ModuleComponentProps) => {
   const { id } = useParams();
@@ -564,81 +735,14 @@ export const DbsMatrix = ({ moduleSelect }: ModuleComponentProps) => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Designation</TableHead>
-                    <TableHead>Disclosure #</TableHead>
-                    <TableHead>Date of Issue</TableHead>
-                    <TableHead>Expiry Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">History</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row, idx) => (
-                    <TableRow
-                      key={row.dbsId || `${row.employeeId._id}-missing-${idx}`}
-                      className="cursor-pointer transition-colors hover:bg-gray-50"
-                      onClick={() => openHistory(row)}
-                    >
-                      <TableCell>
-                        <div className="flex items-center space-x-3">
-                          <img
-                            src={row.employeeId.avatar || '/placeholder.jpg'}
-                            alt="avatar"
-                            className="h-9 w-9 rounded-full object-cover"
-                          />
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {row.employeeId.firstName} {row.employeeId.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {row.employeeId.email}
-                            </span>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{getDepartmentName(row) || '—'}</TableCell>
-                      <TableCell>{getDesignationName(row) || '—'}</TableCell>
-                      <TableCell>
-                        <span className="font-mono text-sm font-medium text-gray-700">
-                          {row.disclosureNumber || '—'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm text-gray-700">
-                          {formatDate(row.dateOfIssue)}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-4 w-4 text-gray-400" />
-                          <span className="font-medium text-gray-700">
-                            {formatDate(row.expiryDate)}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>{getStatusBadge(row.status)}</TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="bg-theme hover:bg-theme/90 text-white"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openHistory(row);
-                          }}
-                        >
-                          <History className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={rows}
+                meta={{ openHistory }}
+                getRowId={(row, idx) => row.dbsId || `${row.employeeId._id}-missing-${idx}`}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(row) => ({ onClick: () => openHistory(row) })}
+              />
             </div>
           )}
         </div>
@@ -706,84 +810,14 @@ export const DbsMatrix = ({ moduleSelect }: ModuleComponentProps) => {
             </p>
           ) : (
             <div className="overflow-hidden rounded-md border border-gray-200">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Activity</TableHead>
-                    <TableHead>Updated By</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">Documents</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {selectedEmployeeData?.logs
-                    ?.slice()
-                    .sort(
-                      (a, b) =>
-                        new Date(b.date).getTime() - new Date(a.date).getTime()
-                    )
-                    .map((log) => (
-                      <TableRow key={log._id} className="hover:bg-gray-50">
-                        <TableCell className="font-medium text-gray-900">
-                          {log.title || 'Update'}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium">
-                              {typeof log.updatedBy === 'object' && log.updatedBy
-                                ? log.updatedBy.name ||
-                                  `${log.updatedBy.firstName ?? ''} ${log.updatedBy.lastName ?? ''}`.trim()
-                                : 'System'}
-                            </span>
-                            <span className="text-xs text-gray-500">
-                              {formatDate(log.date)}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <span className="text-sm text-gray-600">
-                            {formatDate(log.date)}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1">
-                            {Array.isArray(log.document) &&
-                            log.document.length > 0
-                              ? log.document.map((docUrl, idx) => (
-                                  <Button
-                                    key={idx}
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 text-xs"
-                                    onClick={() => handleViewDocument(docUrl)}
-                                  >
-                                    <Eye className="mr-1 h-3 w-3" />
-                                    {log.document!.length > 1 ? `Doc ${idx + 1}` : 'Document'}
-                                  </Button>
-                                ))
-                              : log.document && typeof log.document === 'string'
-                                ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 text-xs"
-                                    onClick={() =>
-                                      handleViewDocument(log.document as string)
-                                    }
-                                  >
-                                    <Eye className="mr-1 h-3 w-3" />
-                                    Document
-                                  </Button>
-                                )
-                                : (
-                                  <span className="text-xs text-gray-400">-</span>
-                                )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={historyColumns}
+                data={selectedEmployeeData?.logs}
+                meta={{ handleViewDocument }}
+                initialSorting={NEWEST_FIRST}
+                getRowId={(log) => log._id}
+                rowClassName="hover:bg-gray-50"
+              />
             </div>
           )}
 

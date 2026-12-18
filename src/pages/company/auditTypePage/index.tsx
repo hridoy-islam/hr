@@ -2,13 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pen, Plus, ShieldCheck, Trash } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import {
   AlertDialog,
@@ -29,6 +26,79 @@ import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { AuditTypeDialog } from './Components/auditTypeDialog';
 import { useParams } from 'react-router-dom';
 
+interface TableMeta {
+  handleStatusChange: (id: string, status: boolean) => Promise<void>;
+  handleEdit: (auditType: any) => void;
+  setAuditTypeToDelete: React.Dispatch<React.SetStateAction<string | null>>;
+  setOpenDeleteDialog: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((auditType) => auditType.title, {
+    id: 'auditTypeTitle',
+    header: 'Audit Type Title',
+    meta: { sortKey: 'title', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((auditType) => auditType.status, {
+    id: 'status',
+    meta: { sortKey: 'status' },
+    header: 'Status',
+    cell: ({ row: { original: auditType }, table }) => {
+      const { handleStatusChange } = table.options.meta!;
+
+      return (
+        <div className="flex items-center gap-3">
+          <Switch
+            checked={auditType.status === 'active'}
+            onCheckedChange={(checked) =>
+              handleStatusChange(auditType._id, checked)
+            }
+          />
+          <Badge
+            variant="outline"
+            className={
+              auditType.status === 'active'
+                ? 'bg-green-100 text-green-700 border-green-200'
+                : 'bg-gray-100 text-gray-600 border-gray-200'
+            }
+          >
+            {auditType.status}
+          </Badge>
+        </div>
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: auditType }, table }) => {
+      const { handleEdit, setAuditTypeToDelete, setOpenDeleteDialog } =
+        table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button size="icon" onClick={() => handleEdit(auditType)}>
+            <Pen className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="destructive"
+            size={'icon'}
+            onClick={() => {
+              setAuditTypeToDelete(auditType._id);
+              setOpenDeleteDialog(true);
+            }}
+          >
+            <Trash className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function AuditTypePage() {
   const [auditTypes, setAuditTypes] = useState<any[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -38,6 +108,12 @@ export default function AuditTypePage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [auditTypeToDelete, setAuditTypeToDelete] = useState<string | null>(
@@ -53,6 +129,7 @@ export default function AuditTypePage() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -148,8 +225,8 @@ export default function AuditTypePage() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -200,64 +277,18 @@ export default function AuditTypePage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Audit Type Title</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {auditTypes.map((auditType) => (
-                <TableRow key={auditType._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {auditType.title}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Switch
-                        checked={auditType.status === 'active'}
-                        onCheckedChange={(checked) =>
-                          handleStatusChange(auditType._id, checked)
-                        }
-                      />
-                      <Badge
-                        variant="outline"
-                        className={
-                          auditType.status === 'active'
-                            ? 'bg-green-100 text-green-700 border-green-200'
-                            : 'bg-gray-100 text-gray-600 border-gray-200'
-                        }
-                      >
-                        {auditType.status}
-                      </Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button
-                        size="icon"
-                        onClick={() => handleEdit(auditType)}
-                      >
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        size={'icon'}
-                        onClick={() => {
-                          setAuditTypeToDelete(auditType._id);
-                          setOpenDeleteDialog(true);
-                        }}
-                      >
-                        <Trash className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={auditTypes}
+            serverSort={serverSort}
+            meta={{
+              handleStatusChange,
+              handleEdit,
+              setAuditTypeToDelete,
+              setOpenDeleteDialog
+            }}
+            getRowId={(auditType) => auditType._id}
+          />
         )}
 
         {totalPages > 1 && (

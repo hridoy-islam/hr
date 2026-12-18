@@ -6,13 +6,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -39,6 +36,78 @@ interface TrainingComplianceRow {
   expireDate: string;
   status?: string; // 'expiring' comes from backend, or we calc
 }
+
+interface TableMeta {
+  formatDate: (dateString: string | null) => string;
+  getStatusBadge: any;
+  handleNavigateToEmployee: (employeeId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<TrainingComplianceRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((record) => `${record.employeeId?.firstName ?? ''} ${record.employeeId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: record } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900">
+          {record.employeeId.firstName} {record.employeeId.lastName}
+        </span>
+        <span className="text-sm text-gray-500">{record.employeeId.email}</span>
+      </div>
+    )
+  }),
+  columnHelper.accessor((record) => record.trainingId?.name, {
+    id: 'trainingModule',
+    header: 'Training Module',
+    cell: ({ row: { original: record } }) => (
+      <span className="font-medium text-gray-700">
+        {record.trainingId?.name || 'Unknown Training'}
+      </span>
+    )
+  }),
+  columnHelper.accessor((record) => record.expireDate, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: record }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(record.expireDate);
+    },
+    meta: { cellClassName: 'font-medium text-gray-600' }
+  }),
+  columnHelper.accessor((record) => record.expireDate, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: record }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(record.expireDate);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: record }, table }) => {
+      const { handleNavigateToEmployee } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleNavigateToEmployee(record.employeeId._id);
+          }}
+          className="bg-theme hover:bg-theme/90 text-white"
+        >
+          Update
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const TrainingExpiryPage = () => {
   const navigate = useNavigate();
@@ -139,71 +208,23 @@ const TrainingExpiryPage = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="">
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Training Module</TableHead>
-                    <TableHead>Expiry Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {records.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={5}
-                        className="py-8 text-center text-gray-500"
-                      >
-                        All employee trainings are compliant.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    records.map((record) => (
-                      <TableRow
-                        key={record._id}
-                        className="cursor-pointer transition-colors hover:bg-gray-50"
-                        onClick={() => handleNavigateToEmployee(record.employeeId._id)}
-                      >
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {record.employeeId.firstName} {record.employeeId.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {record.employeeId.email}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <span className="font-medium text-gray-700">
-                            {record.trainingId?.name || 'Unknown Training'}
-                          </span>
-                        </TableCell>
-                        <TableCell className="font-medium text-gray-600">
-                           {formatDate(record.expireDate)}
-                        </TableCell>
-                        <TableCell>
-                          {getStatusBadge(record.expireDate)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleNavigateToEmployee(record.employeeId._id);
-                            }}
-                            className="bg-theme hover:bg-theme/90 text-white"
-                          >
-                            Update
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={records}
+                meta={{ formatDate, getStatusBadge, handleNavigateToEmployee }}
+                getRowId={(record) => record._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(record) => ({
+                  onClick: () => handleNavigateToEmployee(record.employeeId._id)
+                })}
+                placeholder={
+                  records.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center text-gray-500">
+                      All employee trainings are compliant.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

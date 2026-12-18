@@ -23,13 +23,11 @@ import { useParams } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { useSelector } from 'react-redux';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -72,6 +70,110 @@ interface DisciplinaryData {
 }
 
 // --- Main Component ---
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  openEditLogModal: (entry: LogEntry) => void;
+}
+
+const columnHelper = createGridColumnHelper<LogEntry, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((entry) => entry.title, {
+    id: 'activity',
+    header: 'Activity',
+    cell: ({ row: { original: entry } }) => entry.title || 'Update',
+    meta: { cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((entry) => new Date(entry.date), {
+    id: 'date',
+    header: 'Updated By',
+    cell: ({ row: { original: entry } }) => (
+      <div className="flex flex-col text-xs font-medium">
+        <span className="font-medium ">
+          {entry.updatedBy && typeof entry.updatedBy === 'object'
+            ? entry.updatedBy.name ||
+              `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
+            : 'System'}
+        </span>
+        {moment(entry.date).format('DD MMM YYYY')}
+      </div>
+    )
+  }),
+  columnHelper.accessor((entry) => entry.note, {
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: entry } }) => (
+      <p
+        className="max-w-[150px] truncate text-sm text-gray-600"
+        title={entry.note}
+      >
+        {entry.note || '-'}
+      </p>
+    )
+  }),
+  columnHelper.display({
+    id: 'documentS',
+    header: 'Document(s)',
+    cell: ({ row: { original: entry }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-col items-end gap-1">
+          {Array.isArray(entry.document) ? (
+            entry.document.filter((doc) => doc?.trim()).length > 0 ? (
+              entry.document
+                .filter((doc) => doc?.trim())
+                .map((docUrl, idx, filteredDocs) => (
+                  <Button
+                    key={idx}
+                    size="sm"
+                    className="h-8"
+                    onClick={() => handleViewDocument(docUrl)}
+                  >
+                    <Eye className="mr-2 h-4 w-4" />
+                    Document {filteredDocs.length > 1 ? idx + 1 : ''}
+                  </Button>
+                ))
+            ) : (
+              <span className="text-gray-300">-</span>
+            )
+          ) : typeof entry.document === 'string' && entry.document.trim() ? (
+            <Button
+              size="sm"
+              className="h-8"
+              onClick={() => handleViewDocument(entry.document)}
+            >
+              <Eye className="mr-2 h-4 w-4" />
+              View
+            </Button>
+          ) : (
+            <span className="text-gray-300">-</span>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: '',
+    cell: ({ row: { original: entry }, table }) => {
+      const { openEditLogModal } = table.options.meta!;
+
+      return (
+        <Button
+          size={'icon'}
+          variant={'outline'}
+          onClick={() => openEditLogModal(entry)}
+        >
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { cellClassName: 'text-right' }
+  })
+]);
 
 function DisciplinaryTab() {
   const { id, eid } = useParams(); // employeeId
@@ -849,118 +951,21 @@ function DisciplinaryTab() {
             </h2>
 
             <div className="overflow-hidden rounded-md border border-gray-100">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Activity</TableHead>
-                    <TableHead>Updated By</TableHead>
-                    <TableHead>Note</TableHead>
-                    <TableHead className="text-right">Document(s)</TableHead>
-                    <TableHead></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={5}
-                        className="py-8 text-center italic text-gray-500"
-                      >
-                        No history records found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    history
-                      .slice()
-                      .sort(
-                        (a, b) =>
-                          new Date(b.date).getTime() -
-                          new Date(a.date).getTime()
-                      )
-                      .map((entry) => (
-                        <TableRow
-                          key={entry._id || Math.random()}
-                          className="hover:bg-gray-50"
-                        >
-                          <TableCell className="font-medium text-gray-900">
-                            {entry.title || 'Update'}
-                          </TableCell>
-
-                          <TableCell>
-                            <div className="flex flex-col text-xs font-medium">
-                              <span className="font-medium ">
-                                {entry.updatedBy &&
-                                typeof entry.updatedBy === 'object'
-                                  ? entry.updatedBy.name ||
-                                    `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
-                                  : 'System'}
-                              </span>
-                              {moment(entry.date).format('DD MMM YYYY')}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <p
-                              className="max-w-[150px] truncate text-sm text-gray-600"
-                              title={entry.note}
-                            >
-                              {entry.note || '-'}
-                            </p>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex flex-col items-end gap-1">
-                              {Array.isArray(entry.document) ? (
-                                entry.document.filter((doc) => doc?.trim())
-                                  .length > 0 ? (
-                                  entry.document
-                                    .filter((doc) => doc?.trim())
-                                    .map((docUrl, idx, filteredDocs) => (
-                                      <Button
-                                        key={idx}
-                                        size="sm"
-                                        className="h-8"
-                                        onClick={() =>
-                                          handleViewDocument(docUrl)
-                                        }
-                                      >
-                                        <Eye className="mr-2 h-4 w-4" />
-                                        Document{' '}
-                                        {filteredDocs.length > 1 ? idx + 1 : ''}
-                                      </Button>
-                                    ))
-                                ) : (
-                                  <span className="text-gray-300">-</span>
-                                )
-                              ) : typeof entry.document === 'string' &&
-                                entry.document.trim() ? (
-                                <Button
-                                  size="sm"
-                                  className="h-8"
-                                  onClick={() =>
-                                    handleViewDocument(entry.document)
-                                  }
-                                >
-                                  <Eye className="mr-2 h-4 w-4" />
-                                  View
-                                </Button>
-                              ) : (
-                                <span className="text-gray-300">-</span>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size={'icon'}
-                              variant={'outline'}
-                              onClick={() => openEditLogModal(entry)}
-                            >
-                              <Pen className="h-4 w-4" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={history}
+                meta={{ handleViewDocument, openEditLogModal }}
+                initialSorting={NEWEST_FIRST}
+                getRowId={(entry) => entry._id || Math.random()}
+                rowClassName="hover:bg-gray-50"
+                placeholder={
+                  history.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center italic text-gray-500">
+                      No history records found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           </div>
         </div>

@@ -15,21 +15,14 @@ import {
 // Shadcn UI Imports
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableFooter
-} from '@/components/ui/table';
+import { TableCell, TableRow } from '@/components/ui/table';
 
 // Custom Imports
 import axiosInstance from '@/lib/axios';
 import { useParams } from 'react-router-dom';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
+import { createGridColumnHelper, DataGrid } from '@/components/shared/data-grid';
 
 // --- Helpers ---
 const calculateDuration = (
@@ -305,6 +298,144 @@ const AttendanceReportPDF = ({ data, user, startDate, endDate, totalDisplay }: a
   );
 };
 
+// --- Table ---
+const displayTime = (t: string) => {
+  if (!t || t === '--') return '--';
+  if (t.includes('T')) return moment(t).format('HH:mm');
+  if (t.length >= 5) return t.substring(0, 5);
+  return t;
+};
+
+const displayDate = (d: string) => (d ? moment(d).format('DD-MM-YYYY') : '--');
+
+const getStartDate = (record: any) => record.clockInDate || record.date || '';
+const getEndDate = (record: any) => record.clockOutDate || record.date || '';
+const getStartTime = (record: any) =>
+  record.attendanceLogs?.[0]?.clockIn || record.clockIn || '--';
+const getEndTime = (record: any) =>
+  record.attendanceLogs?.[0]?.clockOut || record.clockOut || '--';
+
+const getApprovedDuration = (record: any) =>
+  calculateApprovedDuration(
+    getStartDate(record),
+    getStartTime(record),
+    getEndDate(record),
+    getEndTime(record),
+    record.rotaId?.startTime || '',
+    record.rotaId?.endTime || ''
+  );
+
+const getShiftDuration = (rotaStartTime: string, rotaEndTime: string) => {
+  if (!rotaStartTime || !rotaEndTime) return '';
+  const rStart = moment(rotaStartTime, 'HH:mm');
+  const rEnd = moment(rotaEndTime, 'HH:mm');
+  if (rEnd.isBefore(rStart)) rEnd.add(1, 'day');
+
+  const diffMins = rEnd.diff(rStart, 'minutes');
+  if (diffMins <= 0) return '';
+  const hrs = Math.floor(diffMins / 60).toString().padStart(2, '0');
+  const mins = diffMins % 60;
+  return mins === 0
+    ? `(${hrs}h)`
+    : `(${hrs}h ${mins.toString().padStart(2, '0')}m)`;
+};
+
+const columnHelper = createGridColumnHelper<Record<string, any>>();
+
+// Module scope on purpose: new columns on each render would remount every cell
+const columns = columnHelper.columns([
+  columnHelper.accessor(
+    (record) => record.rotaId?.shiftName || record.rotaId?.startTime,
+    {
+      id: 'shiftName',
+      header: 'Shift Name',
+      cell: ({ row: { original: record } }) => {
+        const shiftName = record.rotaId?.shiftName || '';
+        const rotaStartTime = record.rotaId?.startTime || '';
+        const rotaEndTime = record.rotaId?.endTime || '';
+        const shiftDuration = getShiftDuration(rotaStartTime, rotaEndTime);
+
+        return (
+          <div className="flex flex-col whitespace-nowrap">
+            <span className="text-sm font-bold text-gray-900">
+              {shiftName
+                ? shiftName
+                : rotaStartTime && rotaEndTime
+                  ? `${rotaStartTime} - ${rotaEndTime} ${shiftDuration}`
+                  : '--'}
+            </span>
+            {shiftName && rotaStartTime && rotaEndTime && (
+              <span className="mt-0.5 text-xs font-semibold tracking-wide text-gray-800">
+                {rotaStartTime} - {rotaEndTime}{' '}
+                <span className="font-medium text-gray-500">
+                  {shiftDuration}
+                </span>
+              </span>
+            )}
+          </div>
+        );
+      },
+      meta: {
+        headerClassName: 'py-3',
+        cellClassName: 'py-3 text-sm font-medium'
+      }
+    }
+  ),
+  columnHelper.accessor(
+    (record) => record.rotaId?.departmentId?.departmentName,
+    {
+      id: 'department',
+      header: 'Department',
+      cell: ({ getValue }) => getValue() || '--',
+      meta: { headerClassName: 'py-3', cellClassName: 'py-3 text-sm' }
+    }
+  ),
+  columnHelper.accessor(getStartDate, {
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ getValue }) => displayDate(getValue()),
+    meta: {
+      headerClassName: 'w-[12%] py-3',
+      cellClassName: 'py-3 text-sm whitespace-nowrap'
+    }
+  }),
+  columnHelper.accessor((record) => displayTime(getStartTime(record)), {
+    id: 'startTime',
+    header: 'Start Time',
+    meta: {
+      headerClassName: 'w-[12%] py-3',
+      cellClassName: 'py-3 font-mono text-sm'
+    }
+  }),
+  columnHelper.accessor(getEndDate, {
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ getValue }) => displayDate(getValue()),
+    meta: {
+      headerClassName: 'w-[12%] py-3',
+      cellClassName: 'py-3 text-sm whitespace-nowrap'
+    }
+  }),
+  columnHelper.accessor((record) => displayTime(getEndTime(record)), {
+    id: 'endTime',
+    header: 'End Time',
+    meta: {
+      headerClassName: 'w-[12%] py-3',
+      cellClassName: 'py-3 font-mono text-sm'
+    }
+  }),
+  columnHelper.accessor((record) => getApprovedDuration(record).minutes, {
+    id: 'duration',
+    header: 'Duration',
+    cell: ({ row: { original: record } }) => (
+      <div className="flex items-center gap-1 font-mono text-sm font-semibold text-black">
+        {getApprovedDuration(record).display}
+      </div>
+    ),
+    meta: { headerClassName: 'w-[12%] py-3', cellClassName: 'py-3 text-sm' }
+  })
+]);
+
 // --- Main Page Component ---
 const StaffAttendancePage = () => {
   const { id, eid: staffId } = useParams();
@@ -318,19 +449,23 @@ const StaffAttendancePage = () => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(20);
   const [userData, setUserData] = useState<any>(null);
 
-  const fetchAttendance = async (page: number, limit: number) => {
+  // Total Hours, the PDF and sorting need every record, so the table cuts the pages
+  const totalPages = Math.max(
+    1,
+    Math.ceil(attendanceData.length / entriesPerPage)
+  );
+
+  const fetchAttendance = async () => {
     if (!id || !staffId) return;
 
     setIsLoading(true);
     try {
       const params: any = {
         companyId: id,
-        page,
-        limit,
+        limit: 'all',
         fromDate: startDate
           ? `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`
           : undefined,
@@ -350,7 +485,7 @@ const StaffAttendancePage = () => {
       
       if (apiResponse.success && apiResponse.data) {
         setAttendanceData(apiResponse.data.result || []);
-        setTotalPages(apiResponse.data.meta?.totalPage || 1);
+        setCurrentPage(1);
       }
     } catch (error) {
       console.error('Error fetching attendance:', error);
@@ -360,9 +495,9 @@ const StaffAttendancePage = () => {
   };
 
   useEffect(() => {
-    fetchAttendance(currentPage, entriesPerPage);
+    fetchAttendance();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, staffId, currentPage, entriesPerPage]);
+  }, [id, staffId]);
 
   const handleReset = () => {
     setDateRange([
@@ -381,25 +516,10 @@ const StaffAttendancePage = () => {
       .replace(',', '');
 
   // Parent Level Calculation for sharing Total across Web Table & PDF 
-  const totalApprovedMinutes = attendanceData.reduce((acc, record) => {
-    const rStartDate = record.clockInDate || record.date || '';
-    const rEndDate = record.clockOutDate || record.date || '';
-    const firstLog = record.attendanceLogs?.[0];
-    const rStartTime = firstLog?.clockIn || record.clockIn || '--';
-    const rEndTime = firstLog?.clockOut || record.clockOut || '--';
-    const rotaStartTime = record.rotaId?.startTime || '';
-    const rotaEndTime = record.rotaId?.endTime || '';
-
-    const appCalc = calculateApprovedDuration(
-      rStartDate,
-      rStartTime,
-      rEndDate,
-      rEndTime,
-      rotaStartTime,
-      rotaEndTime
-    );
-    return acc + appCalc.minutes;
-  }, 0);
+  const totalApprovedMinutes = attendanceData.reduce(
+    (acc, record) => acc + getApprovedDuration(record).minutes,
+    0
+  );
 
   const totalHours = Math.floor(totalApprovedMinutes / 60);
   const totalMins = totalApprovedMinutes % 60;
@@ -460,7 +580,7 @@ const StaffAttendancePage = () => {
               <div className="flex w-full flex-col sm:flex-row gap-2 sm:w-auto">
                 <div className="flex w-full gap-2 sm:w-auto">
                   <Button
-                    onClick={() => fetchAttendance(currentPage, entriesPerPage)}
+                    onClick={fetchAttendance}
                     disabled={isLoading}
                     className="h-10 flex-1 sm:flex-none"
                   >
@@ -575,114 +695,31 @@ const TableSection = ({
   return (
     <div className="space-y-2 w-full">
       <div className="w-full overflow-x-auto rounded-md border border-gray-200">
-        <Table className="min-w-[800px]">
-          <TableHeader className="bg-gray-50/50">
-            <TableRow>
-              <TableHead className="py-3">Shift Name</TableHead>
-              <TableHead className="py-3">Department</TableHead>
-              <TableHead className="w-[12%] py-3">Start Date</TableHead>
-              <TableHead className="w-[12%] py-3">Start Time</TableHead>
-              <TableHead className="w-[12%] py-3">End Date</TableHead>
-              <TableHead className="w-[12%] py-3">End Time</TableHead>
-              <TableHead className="w-[12%] py-3">Duration</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data.map((record: any) => {
-              const departmentName =
-                record.rotaId?.departmentId?.departmentName || '--';
-              const shiftName = record.rotaId?.shiftName || '';
-              const rotaStartTime = record.rotaId?.startTime || '';
-              const rotaEndTime = record.rotaId?.endTime || '';
-
-              const rStartDate = record.clockInDate || record.date || '';
-              const rEndDate = record.clockOutDate || record.date || '';
-
-              const firstLog = record.attendanceLogs?.[0];
-              const rStartTime = firstLog?.clockIn || record.clockIn || '--';
-              const rEndTime = firstLog?.clockOut || record.clockOut || '--';
-
-              const displayTime = (t: string) => {
-                if (!t || t === '--') return '--';
-                if (t.includes('T')) return moment(t).format('HH:mm');
-                if (t.length >= 5) return t.substring(0, 5);
-                return t;
-              };
-
-              const displayDate = (d: string) =>
-                d ? moment(d).format('DD-MM-YYYY') : '--';
-
-              const appCalc = calculateApprovedDuration(rStartDate, rStartTime, rEndDate, rEndTime, rotaStartTime, rotaEndTime);
-
-              let shiftDurationDisplay = '';
-              if (rotaStartTime && rotaEndTime) {
-                const rStart = moment(rotaStartTime, 'HH:mm');
-                const rEnd = moment(rotaEndTime, 'HH:mm');
-                if (rEnd.isBefore(rStart)) rEnd.add(1, 'day');
-
-                const diffMins = rEnd.diff(rStart, 'minutes');
-                if (diffMins > 0) {
-                  const hrs = Math.floor(diffMins / 60);
-                  const mins = diffMins % 60;
-                  shiftDurationDisplay =
-                    mins === 0
-                      ? `(${hrs.toString().padStart(2, '0')}h)`
-                      : `(${hrs.toString().padStart(2, '0')}h ${mins.toString().padStart(2, '0')}m)`;
-                }
-              }
-
-              return (
-                <TableRow key={record._id} className="hover:bg-gray-50/50">
-                  <TableCell className="py-3 text-sm font-medium">
-                    <div className="flex flex-col whitespace-nowrap">
-                      <span className="text-sm font-bold text-gray-900">
-                        {shiftName
-                          ? shiftName
-                          : rotaStartTime && rotaEndTime
-                            ? `${rotaStartTime} - ${rotaEndTime} ${shiftDurationDisplay}`
-                            : '--'}
-                      </span>
-                      {shiftName && rotaStartTime && rotaEndTime && (
-                        <span className="mt-0.5 text-xs font-semibold tracking-wide text-gray-800">
-                          {rotaStartTime} - {rotaEndTime}{' '}
-                          <span className="font-medium text-gray-500">
-                            {shiftDurationDisplay}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="py-3 text-sm">{departmentName}</TableCell>
-                  <TableCell className="py-3 text-sm whitespace-nowrap">{displayDate(rStartDate)}</TableCell>
-                  <TableCell className="py-3 font-mono text-sm">{displayTime(rStartTime)}</TableCell>
-                  <TableCell className="py-3 text-sm whitespace-nowrap">{displayDate(rEndDate)}</TableCell>
-                  <TableCell className="py-3 font-mono text-sm">{displayTime(rEndTime)}</TableCell>
-                  <TableCell className="py-3 text-sm">
-                    <div className="flex items-center gap-1 font-mono text-sm font-semibold text-black">
-                      {appCalc.display}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-          
-          <TableFooter className="bg-gray-50 border-t border-gray-200">
-            <TableRow className="hover:bg-gray-50 border-0">
-              <TableCell colSpan={5} className="border-0"></TableCell>
-              <TableCell colSpan={2} className="p-0">
+        <DataGrid
+          columns={columns}
+          data={data}
+          clientPage={{ current: currentPage, size: entriesPerPage }}
+          onSort={() => setCurrentPage(1)}
+          getRowId={(record) => record._id}
+          className="min-w-[800px]"
+          headerClassName="bg-gray-50/50"
+          rowClassName="hover:bg-gray-50/50"
+          footer={
+            <TableRow className="border-0 bg-gray-50 hover:bg-gray-50">
+              <TableCell colSpan={5} className="border-t border-gray-200" />
+              <TableCell colSpan={2} className="border-t border-gray-200 p-0">
                 <div className="flex items-center text-lg font-bold justify-end sm:justify-start gap-4 px-4 py-4 w-full">
                   <span className="text-sm font-semibold text-gray-700">Total Hours:</span>
                   <span className="text-base font-bold text-black">{totalApprovedDisplay}</span>
                 </div>
               </TableCell>
             </TableRow>
-          </TableFooter>
-        </Table>
+          }
+        />
       </div>
 
       <div className="mt-4 flex flex-col gap-2">
-        {data.length > 50 && (
+        {totalPages > 1 && (
           <DynamicPagination
             pageSize={entriesPerPage}
             setPageSize={setEntriesPerPage}

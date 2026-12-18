@@ -2,13 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pen, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 
 import { useToast } from '@/components/ui/use-toast';
 import axiosInstance from '@/lib/axios';
@@ -20,6 +17,63 @@ import { EmailConfigDialog } from './Components/emailConfigDialog';
 import { useSelector } from 'react-redux';
 import { useParams } from 'react-router-dom';
 
+interface TableMeta {
+  handleEdit: (emailConfig: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((config) => config.email, {
+    id: 'email',
+    meta: { sortKey: 'email' },
+    header: 'Email'
+  }),
+  columnHelper.accessor((config) => config.host, {
+    id: 'host',
+    meta: { sortKey: 'host' },
+    header: 'Host'
+  }),
+  columnHelper.accessor((config) => config.port, {
+    id: 'port',
+    meta: { sortKey: 'port' },
+    header: 'Port'
+  }),
+  columnHelper.accessor((config) => config.encryption, {
+    id: 'encryption',
+    meta: { sortKey: 'encryption' },
+    header: 'Encryption'
+  }),
+  columnHelper.accessor((config) => config.authentication, {
+    id: 'authentication',
+    meta: { sortKey: 'authentication' },
+    header: 'Authentication',
+    cell: ({ row: { original: config } }) =>
+      config.authentication ? 'True' : 'False'
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: config }, table }) => {
+      const { handleEdit } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="bg-theme text-white hover:bg-theme/90"
+            onClick={() => handleEdit(config)}
+          >
+            <Pen className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'w-32 text-right', cellClassName: 'text-center' }
+  })
+]);
+
 export default function EmailSetup() {
   const [emailConfigs, setEmailConfigs] = useState<any>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -29,6 +83,12 @@ export default function EmailSetup() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(10);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 const user = useSelector((state: any) => state.auth.user);
 const {id} = useParams()
@@ -39,6 +99,7 @@ const {id} = useParams()
         params: {
           page,
           limit: entriesPerPage,
+          sort,
            companyId:id,
           ...(searchTerm ? { searchTerm } : {})
         }
@@ -106,8 +167,8 @@ const {id} = useParams()
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -162,44 +223,13 @@ const {id} = useParams()
               No records found.
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Host</TableHead>
-                  <TableHead>Port</TableHead>
-                  <TableHead>Encryption</TableHead>
-                  <TableHead>Authentication</TableHead>
-                  <TableHead className="w-32 text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {emailConfigs.map((config) => (
-                  <TableRow key={config._id}>
-                    <TableCell>{config.email}</TableCell>
-                    <TableCell>{config.host}</TableCell>
-                    <TableCell>{config.port}</TableCell>
-                    <TableCell>{config.encryption}</TableCell>
-                    <TableCell>
-                      {config.authentication ? 'True' : 'False'}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <div className='flex flex-row items-center justify-end'>
-
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="bg-theme text-white hover:bg-theme/90"
-                        onClick={() => handleEdit(config)}
-                        >
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                        </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={emailConfigs}
+              serverSort={serverSort}
+              meta={{ handleEdit }}
+              getRowId={(config) => config._id}
+            />
           )}
         </div>
         {totalPages > 1 && (

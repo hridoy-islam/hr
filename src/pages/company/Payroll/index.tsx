@@ -8,13 +8,10 @@ import {
 import DatePicker from 'react-datepicker';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import 'react-datepicker/dist/react-datepicker.css';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
@@ -87,6 +84,76 @@ const resolveUser = (p: TPayroll): TUser | null =>
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+interface TableMeta {
+  navigate: any;
+  setBatchToDelete: React.Dispatch<React.SetStateAction<string[]>>;
+  setShowDeleteConfirm: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((group) => group.fromDate, {
+    id: 'payrollPeriod',
+    header: 'Payroll Period',
+    cell: ({ row: { original: group } }) => (
+      <>
+        {moment(group.fromDate).format('DD MMM, YYYY')} -{' '}
+        {moment(group.toDate).format('DD MMM, YYYY')}
+      </>
+    ),
+    meta: {
+      sortKey: 'fromDate',
+      headerClassName: 'font-semibold text-gray-700',
+      cellClassName: 'font-medium text-gray-800'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: group }, table }) => {
+      const { navigate, setBatchToDelete, setShowDeleteConfirm } =
+        table.options.meta!;
+
+      return (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            className="bg-theme text-white hover:bg-theme/90"
+            onClick={() =>
+              navigate('batch-details', {
+                state: {
+                  payrollIds: group.ids,
+                  fromDate: group.fromDate,
+                  toDate: group.toDate
+                }
+              })
+            }
+          >
+            Details
+          </Button>
+
+          {/* ---> NEW: Updated Delete Button */}
+          <Button
+            size="sm"
+            variant={'destructive'}
+            onClick={() => {
+              setBatchToDelete(group.ids);
+              setShowDeleteConfirm(true);
+            }}
+          >
+            <Trash2 className="w-4 h-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-700',
+      cellClassName: 'text-right'
+    }
+  })
+]);
+
 const CompanyPayRoll = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -103,6 +170,12 @@ const CompanyPayRoll = () => {
   const [entriesPerPage, setEntriesPerPage] = useState(1000);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   // Generate payroll dialog
   const [showPayloadDialog, setShowPayloadDialog] = useState(false);
@@ -130,6 +203,7 @@ const CompanyPayRoll = () => {
       const params: Record<string, any> = {
         page,
         limit: entriesPerPage,
+        sort,
         companyId,
       };
 
@@ -153,7 +227,7 @@ const CompanyPayRoll = () => {
   useEffect(() => {
     fetchPayrollData(currentPage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage]);
+  }, [currentPage, sort]);
 
   const handleGeneratePayroll = async () => {
     if (!payloadFromDate || !payloadToDate) {
@@ -318,62 +392,13 @@ const CompanyPayRoll = () => {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="font-semibold text-gray-700">
-                      Payroll Period
-                    </TableHead>
-                    <TableHead className="text-right font-semibold text-gray-700">
-                      Actions
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {aggregatedPayrolls.map((group, idx) => (
-                    <TableRow key={idx} className="hover:bg-gray-50/60">
-                      {/* From Date */}
-                      <TableCell className="font-medium text-gray-800">
-                        {moment(group.fromDate).format('DD MMM, YYYY')} -  {moment(group.toDate).format('DD MMM, YYYY')}
-                      </TableCell>
-
-                      {/* Actions */}
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            className="bg-theme text-white hover:bg-theme/90"
-                            onClick={() =>
-                              navigate('batch-details', {
-                                state: {
-                                  payrollIds: group.ids,
-                                  fromDate: group.fromDate,
-                                  toDate: group.toDate
-                                }
-                              })
-                            }
-                          >
-                            Details
-                          </Button>
-                          
-                          {/* ---> NEW: Updated Delete Button */}
-                          <Button
-                            size="sm"
-                            variant={'destructive'}
-                            onClick={() => {
-                              setBatchToDelete(group.ids);
-                              setShowDeleteConfirm(true);
-                            }}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={aggregatedPayrolls}
+                serverSort={serverSort}
+                meta={{ navigate, setBatchToDelete, setShowDeleteConfirm }}
+                rowClassName="hover:bg-gray-50/60"
+              />
             </div>
 
             {totalPages > 1 && (

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -6,7 +6,10 @@ import {
   CardHeader,
   CardFooter
 } from '@/components/ui/card';
-import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
+import {
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import {
   User,
@@ -15,7 +18,8 @@ import {
   Briefcase,
   Accessibility,
   FileCheck, // New icon for documents
-  ExternalLink
+  ExternalLink,
+  type LucideIcon
 } from 'lucide-react';
 
 interface ReviewStepProps {
@@ -23,44 +27,6 @@ interface ReviewStepProps {
   onSubmit: () => void;
   onBack: () => void;
 }
-
-// Helper for section headers within the table
-const TableSectionHeader = ({
-  icon: Icon,
-  title
-}: {
-  icon: any;
-  title: string;
-}) => (
-  <TableRow className="bg-gray-100 hover:bg-gray-100">
-    <TableCell colSpan={2} className="py-3 pl-4">
-      <div className="flex items-center gap-2 font-semibold text-gray-900">
-        <Icon className="h-4 w-4 text-gray-500" />
-        {title}
-      </div>
-    </TableCell>
-  </TableRow>
-);
-
-// Helper for data rows
-const DataRow = ({
-  label,
-  value,
-  className = ''
-}: {
-  label: string;
-  value: React.ReactNode;
-  className?: string;
-}) => (
-  <TableRow className={`hover:bg-transparent ${className}`}>
-    <TableCell className="w-[30%] min-w-[150px] border-r bg-gray-50/40 py-3 align-top font-medium text-gray-500">
-      {label}
-    </TableCell>
-    <TableCell className="py-3 align-top font-medium text-gray-900">
-      {value || <span className="italic text-gray-300">Not provided</span>}
-    </TableCell>
-  </TableRow>
-);
 
 // ✅ New Helper to render file links
 const FileLink = ({ url }: { url?: string }) => {
@@ -80,19 +46,188 @@ const FileLink = ({ url }: { url?: string }) => {
   );
 };
 
+type ReviewRow =
+  | { kind: 'section'; icon: LucideIcon; title: string }
+  | { kind: 'field'; label: string; value: React.ReactNode }
+  | { kind: 'note'; text: string };
+
+const section = (icon: LucideIcon, title: string): ReviewRow => ({
+  kind: 'section',
+  icon,
+  title
+});
+
+const field = (label: string, value: React.ReactNode): ReviewRow => ({
+  kind: 'field',
+  label,
+  value
+});
+
+// Left out of the review when there is no value
+const optionalField = (label: string, value: React.ReactNode) =>
+  value ? [field(label, value)] : [];
+
+const fileField = (label: string, url?: string) =>
+  url ? [field(label, <FileLink url={url} />)] : [];
+
+const formatDate = (date: string | undefined, format = 'DD MMM YYYY') =>
+  date ? moment(date).format(format) : null;
+
+const yesWithDetails = (isYes: boolean, details?: string) =>
+  isYes ? (
+    <span className="inline-flex items-center gap-2 font-semibold">
+      Yes
+      <span className="text-xs font-normal text-gray-400">|</span>
+      <span className="font-normal text-gray-700">{details}</span>
+    </span>
+  ) : (
+    'No'
+  );
+
+const buildRows = (formData: any): ReviewRow[] => {
+  const {
+    personalDetails = {},
+    contact = {},
+    demography = {},
+    documents = {}
+  } = formData || {};
+
+  return [
+    section(User, 'Personal Details'),
+    field('Title', personalDetails.title),
+    field('First Name', personalDetails.firstName),
+    field('Initial', personalDetails.initial),
+    field('Last Name', personalDetails.lastName),
+    field(
+      'Date of Birth',
+      formatDate(personalDetails.dateOfBirth, 'DD MMMM YYYY')
+    ),
+    field('Gender', demography.gender),
+    field('Marital Status', demography.maritalStatus),
+    field('Ethnic Origin', demography.ethnicOrigin),
+
+    section(Phone, 'Contact Information'),
+    field('Email Address', contact.email),
+    field('Mobile Phone', contact.mobilePhone),
+    field('Home Phone', contact.homePhone),
+    field('Other Phone', contact.otherPhone),
+    field('Street Address', contact.address),
+    field('City / Town', contact.cityOrTown),
+    field('State / Province', contact.stateOrProvince),
+    field('Post Code', contact.postCode),
+    field('Country', contact.country),
+
+    section(FileText, 'Official IDs'),
+    ...optionalField('NI Number', personalDetails.nationalInsuranceNumber),
+    ...optionalField('NHS Number', personalDetails.nhsNumber),
+    ...(personalDetails.idDocumentType === 'Passport'
+      ? [
+          ...optionalField('Passport Number', personalDetails.passportNo),
+          ...optionalField(
+            'Passport Expiry',
+            formatDate(personalDetails.passportExpiry)
+          )
+        ]
+      : []),
+    ...(personalDetails.idDocumentType === 'Driving Licence'
+      ? [
+          ...optionalField(
+            'Driving Licence No',
+            personalDetails.drivingLicenceNo
+          ),
+          ...optionalField(
+            'Licence Expiry',
+            formatDate(personalDetails.drivingLicenceExpiry)
+          )
+        ]
+      : []),
+
+    section(Briefcase, 'Application Context'),
+    field('Position Applied', personalDetails.position),
+    field('Employment Type', personalDetails.employmentType),
+    field('Application Source', personalDetails.source),
+    field('Branch', personalDetails.branch),
+    field('Application Date', formatDate(personalDetails.applicationDate)),
+    field('Available From', formatDate(personalDetails.availableFromDate)),
+    field(
+      'Is the applicant a British citizen?',
+      documents.isBritish ? 'Yes' : 'No'
+    ),
+
+    section(Accessibility, 'Health & Adjustments'),
+    field(
+      'Has Disability?',
+      yesWithDetails(demography.hasDisability, demography.disabilityDetails)
+    ),
+    field(
+      'Requires Adjustments?',
+      yesWithDetails(
+        demography.needsReasonableAdjustment,
+        demography.reasonableAdjustmentDetails
+      )
+    ),
+
+    section(FileCheck, 'Uploaded Documents'),
+    ...fileField('Passport', documents.passport),
+    ...fileField('DBS Certificate', documents.dbs),
+    ...fileField('Right to Work', documents.rightToWork),
+    ...fileField('Immigration Status', documents.immigrationStatus),
+    ...fileField('Proof of Address', documents.proofOfAddress),
+    ...fileField('NI Number / Driving Licence', documents.niDoc),
+    ...(Object.values(documents).some(Boolean)
+      ? []
+      : [{ kind: 'note' as const, text: 'No documents uploaded yet.' }])
+  ];
+};
+
+const LABEL_CELL_CLASS: Record<ReviewRow['kind'], string> = {
+  section: 'py-3 pl-4',
+  field:
+    'w-[30%] min-w-[150px] border-r bg-gray-50/40 py-3 align-top font-medium text-gray-500',
+  note: 'px-4 py-3 text-sm italic text-gray-500'
+};
+
+const columnHelper = createGridColumnHelper<ReviewRow>();
+
+const columns = columnHelper.columns([
+  columnHelper.display({
+    id: 'label',
+    // Section headings and notes take the full width
+    spanColumns: ({ row }) => (row.original.kind === 'field' ? 1 : Infinity),
+    cell: ({ row: { original: row } }) => {
+      if (row.kind === 'field') return row.label;
+      if (row.kind === 'note') return row.text;
+      const Icon = row.icon;
+      return (
+        <div className="flex items-center gap-2 font-semibold text-gray-900">
+          <Icon className="h-4 w-4 text-gray-500" />
+          {row.title}
+        </div>
+      );
+    },
+    meta: {
+      cellProps: ({ row }) => ({
+        className: LABEL_CELL_CLASS[row.original.kind as ReviewRow['kind']]
+      })
+    }
+  }),
+  columnHelper.display({
+    id: 'value',
+    cell: ({ row: { original: row } }) =>
+      (row.kind === 'field' && row.value) || (
+        <span className="italic text-gray-300">Not provided</span>
+      ),
+    meta: { cellClassName: 'py-3 align-top font-medium text-gray-900' }
+  })
+]);
+
 const ReviewStep: React.FC<ReviewStepProps> = ({
   formData,
   onSubmit,
   onBack
 }) => {
-  const {
-    personalDetails = {},
-    contact = {},
-    demography = {},
-    documents = {} // ✅ Destructure documents
-  } = formData || {};
-
-  console.log(formData);
+  const { personalDetails = {} } = formData || {};
+  const rows = useMemo(() => buildRows(formData), [formData]);
 
   return (
     <div className="mx-auto w-full duration-500 animate-in fade-in slide-in-from-bottom-4">
@@ -113,247 +248,17 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
 
         <CardContent className="p-0">
           <div className="">
-            <Table>
-              <TableBody>
-                {/* --- 1. Personal Identity --- */}
-                <TableSectionHeader icon={User} title="Personal Details" />
-                <DataRow label="Title" value={personalDetails.title} />
-                <DataRow label="First Name" value={personalDetails.firstName} />
-                <DataRow label="Initial" value={personalDetails.initial} />
-                <DataRow label="Last Name" value={personalDetails.lastName} />
-                <DataRow
-                  label="Date of Birth"
-                  value={
-                    personalDetails.dateOfBirth
-                      ? moment(personalDetails.dateOfBirth).format(
-                          'DD MMMM YYYY'
-                        )
-                      : null
-                  }
-                />
-                <DataRow label="Gender" value={demography.gender} />
-                <DataRow
-                  label="Marital Status"
-                  value={demography.maritalStatus}
-                />
-                <DataRow
-                  label="Ethnic Origin"
-                  value={demography.ethnicOrigin}
-                />
-
-                {/* --- 2. Contact Information --- */}
-                <TableSectionHeader icon={Phone} title="Contact Information" />
-                <DataRow label="Email Address" value={contact.email} />
-                <DataRow label="Mobile Phone" value={contact.mobilePhone} />
-                <DataRow label="Home Phone" value={contact.homePhone} />
-                <DataRow label="Other Phone" value={contact.otherPhone} />
-                <DataRow label="Street Address" value={contact.address} />
-                <DataRow label="City / Town" value={contact.cityOrTown} />
-                <DataRow
-                  label="State / Province"
-                  value={contact.stateOrProvince}
-                />
-                <DataRow label="Post Code" value={contact.postCode} />
-                <DataRow label="Country" value={contact.country} />
-
-                {/* --- 3. Official Documents (Numbers) --- */}
-                <TableSectionHeader icon={FileText} title="Official IDs" />
-
-                {/* General IDs - shown if they exist */}
-                {personalDetails.nationalInsuranceNumber && (
-                  <DataRow
-                    label="NI Number"
-                    value={personalDetails.nationalInsuranceNumber}
-                  />
-                )}
-
-                {personalDetails.nhsNumber && (
-                  <DataRow
-                    label="NHS Number"
-                    value={personalDetails.nhsNumber}
-                  />
-                )}
-
-                {/* Conditional IDs - shown based on idDocumentType */}
-                {personalDetails.idDocumentType === 'Passport' && (
-                  <>
-                    {personalDetails.passportNo && (
-                      <DataRow
-                        label="Passport Number"
-                        value={personalDetails.passportNo}
-                      />
-                    )}
-                    {personalDetails.passportExpiry && (
-                      <DataRow
-                        label="Passport Expiry"
-                        value={moment(personalDetails.passportExpiry).format(
-                          'DD MMM YYYY'
-                        )}
-                      />
-                    )}
-                  </>
-                )}
-
-                {personalDetails.idDocumentType === 'Driving Licence' && (
-                  <>
-                    {personalDetails.drivingLicenceNo && (
-                      <DataRow
-                        label="Driving Licence No"
-                        value={personalDetails.drivingLicenceNo}
-                      />
-                    )}
-                    {personalDetails.drivingLicenceExpiry && (
-                      <DataRow
-                        label="Licence Expiry"
-                        value={moment(
-                          personalDetails.drivingLicenceExpiry
-                        ).format('DD MMM YYYY')}
-                      />
-                    )}
-                  </>
-                )}
-
-                {/* --- 5. Application Details --- */}
-                <TableSectionHeader
-                  icon={Briefcase}
-                  title="Application Context"
-                />
-                <DataRow
-                  label="Position Applied"
-                  value={personalDetails.position}
-                />
-                <DataRow
-                  label="Employment Type"
-                  value={personalDetails.employmentType}
-                />
-                <DataRow
-                  label="Application Source"
-                  value={personalDetails.source}
-                />
-                <DataRow label="Branch" value={personalDetails.branch} />
-                <DataRow
-                  label="Application Date"
-                  value={
-                    personalDetails.applicationDate
-                      ? moment(personalDetails.applicationDate).format(
-                          'DD MMM YYYY'
-                        )
-                      : null
-                  }
-                />
-                <DataRow
-                  label="Available From"
-                  value={
-                    personalDetails.availableFromDate
-                      ? moment(personalDetails.availableFromDate).format(
-                          'DD MMM YYYY'
-                        )
-                      : null
-                  }
-                />
-                <DataRow
-                  label="Is the applicant a British citizen?"
-                  value={documents.isBritish ? 'Yes' : 'No'}
-                />
-
-                {/* --- 6. Health & Disability --- */}
-                <TableSectionHeader
-                  icon={Accessibility}
-                  title="Health & Adjustments"
-                />
-                <DataRow
-                  label="Has Disability?"
-                  value={
-                    demography.hasDisability ? (
-                      <span className="inline-flex items-center gap-2 font-semibold">
-                        Yes
-                        <span className="text-xs font-normal text-gray-400">
-                          |
-                        </span>
-                        <span className="font-normal text-gray-700">
-                          {demography.disabilityDetails}
-                        </span>
-                      </span>
-                    ) : (
-                      'No'
-                    )
-                  }
-                />
-                <DataRow
-                  label="Requires Adjustments?"
-                  value={
-                    demography.needsReasonableAdjustment ? (
-                      <span className="inline-flex items-center gap-2 font-semibold">
-                        Yes
-                        <span className="text-xs font-normal text-gray-400">
-                          |
-                        </span>
-                        <span className="font-normal text-gray-700">
-                          {demography.reasonableAdjustmentDetails}
-                        </span>
-                      </span>
-                    ) : (
-                      'No'
-                    )
-                  }
-                />
-
-                {/* --- 4. Uploaded Files (New Section) --- */}
-                <TableSectionHeader
-                  icon={FileCheck}
-                  title="Uploaded Documents"
-                />
-
-                {documents.passport && (
-                  <DataRow
-                    label="Passport"
-                    value={<FileLink url={documents.passport} />}
-                  />
-                )}
-
-                {documents.dbs && (
-                  <DataRow
-                    label="DBS Certificate"
-                    value={<FileLink url={documents.dbs} />}
-                  />
-                )}
-
-                {documents.rightToWork && (
-                  <DataRow
-                    label="Right to Work"
-                    value={<FileLink url={documents.rightToWork} />}
-                  />
-                )}
-
-                {documents.immigrationStatus && (
-                  <DataRow
-                    label="Immigration Status"
-                    value={<FileLink url={documents.immigrationStatus} />}
-                  />
-                )}
-
-                {documents.proofOfAddress && (
-                  <DataRow
-                    label="Proof of Address"
-                    value={<FileLink url={documents.proofOfAddress} />}
-                  />
-                )}
-
-                {documents.niDoc && (
-                  <DataRow
-                    label="NI Number / Driving Licence"
-                    value={<FileLink url={documents.niDoc} />}
-                  />
-                )}
-
-                {/* Optional: Fallback if no documents are uploaded */}
-                {!Object.values(documents).some((doc) => doc) && (
-                  <div className="px-4 py-3 text-sm italic text-gray-500">
-                    No documents uploaded yet.
-                  </div>
-                )}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={rows}
+              hideHeader
+              rowProps={(row) => ({
+                className:
+                  row.kind === 'section'
+                    ? 'bg-gray-100 hover:bg-gray-100'
+                    : 'hover:bg-transparent'
+              })}
+            />
           </div>
         </CardContent>
 

@@ -42,6 +42,10 @@ import {
 } from '@/components/ui/dialog';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import { SaveToProfile } from './components/SaveToProfile';
+import {
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -304,6 +308,108 @@ function EmployeeDocDialog({
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+interface TableMeta {
+  setDocToSaveToProfile: React.Dispatch<
+    React.SetStateAction<SignatureDocDetail | null>
+  >;
+}
+
+const columnHelper = createGridColumnHelper<SignatureDocDetail, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((doc) => fullName(doc.employeeId), {
+    id: 'recipients',
+    header: 'Recipients',
+    cell: ({ row: { original: doc } }) => (
+      <div className="flex items-center gap-2">
+        <div>
+          <p className="font-semibold leading-tight text-gray-900">
+            {fullName(doc.employeeId)}
+          </p>
+          {getDesignations(doc.employeeId) && (
+            <p className="text-xs font-medium text-theme">
+              {getDesignations(doc.employeeId)}
+            </p>
+          )}
+        </div>
+      </div>
+    ),
+    meta: {
+      headerClassName: 'pb-3 pr-6',
+      cellClassName: 'py-3.5 pr-6 font-medium text-gray-900'
+    }
+  }),
+  columnHelper.accessor((doc) => buildSigners(doc).find((s) => !s.isSigned)?.name ?? 'Completed', {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: doc } }) => {
+      const signersList = buildSigners(doc);
+      const nextSigner = signersList.find((s) => !s.isSigned);
+      return nextSigner ? (
+        <div>
+          <p className="font-semibold text-gray-800">{nextSigner.name}</p>
+          {nextSigner.designation && (
+            <p className="text-xs font-medium text-theme">
+              {nextSigner.designation}
+            </p>
+          )}
+        </div>
+      ) : (
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-600">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Completed
+        </span>
+      );
+    },
+    meta: { headerClassName: 'pb-3 pr-6', cellClassName: 'py-3.5 pr-6' }
+  }),
+  columnHelper.display({
+    id: 'signedDocument',
+    header: 'Signed Document',
+    cell: ({ row: { original: doc } }) => {
+      const hasSubmittedDoc = !!doc.signedDocument;
+      return hasSubmittedDoc ? (
+        <Button
+          size="sm"
+          onClick={() => window.open(doc.signedDocument, '_blank')}
+        >
+          <FileSignature className="mr-1.5 h-3.5 w-3.5" />
+          View Document
+          <ExternalLink className="ml-1.5 h-3 w-3 opacity-70" />
+        </Button>
+      ) : (
+        <span className="text-xs text-gray-400">—</span>
+      );
+    },
+    meta: {
+      headerClassName: 'pb-3 pr-6',
+      cellClassName: 'py-3.5',
+      cellProps: () => ({ onClick: (e) => e.stopPropagation() })
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: '',
+    cell: ({ row: { original: doc }, table }) => {
+      const { setDocToSaveToProfile } = table.options.meta!;
+      const signersList = buildSigners(doc);
+      const nextSigner = signersList.find((s) => !s.isSigned);
+      return (
+        !nextSigner && (
+          <Button size="sm" onClick={() => setDocToSaveToProfile(doc)}>
+            <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+            Save To Profile
+          </Button>
+        )
+      );
+    },
+    meta: {
+      headerClassName: 'pb-3 pr-6',
+      cellClassName: 'py-3.5',
+      cellProps: () => ({ onClick: (e) => e.stopPropagation() })
+    }
+  })
+]);
+
 function SignatureDocumentDetail() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -449,95 +555,17 @@ const [docToSaveToProfile, setDocToSaveToProfile] = useState<SignatureDocDetail 
       <div className="mt-8 flex flex-col gap-6 lg:flex-row lg:items-start">
         {/* ── LEFT: Employee Table ── */}
         <div className="flex-1 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs font-bold uppercase tracking-wide">
-                <th className="pb-3 pr-6">Recipients</th>
-                <th className="pb-3 pr-6">Status</th>
-                <th className="pb-3 pr-6">Signed Document</th>
-                <th className="pb-3 pr-6"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {documents.map((doc) => {
-                const signersList = buildSigners(doc);
-                // Find the first person in the sequence who has NOT signed yet
-                const nextSigner = signersList.find((s) => !s.isSigned);
-
-                const hasSubmittedDoc = !!doc.signedDocument;
-
-                return (
-                  <tr
-                    key={doc._id}
-                    className="group cursor-pointer border-b border-gray-100 transition-colors hover:bg-gray-50"
-                    onClick={() => setSelectedDoc(doc)}
-                  >
-                    {/* ── Employee name + designation ── */}
-                    <td className="py-3.5 pr-6 font-medium text-gray-900">
-                      <div className="flex items-center gap-2">
-                        <div>
-                          <p className="font-semibold leading-tight text-gray-900">
-                            {fullName(doc.employeeId)}
-                          </p>
-                          {getDesignations(doc.employeeId) && (
-                            <p className="text-xs font-medium text-theme">
-                              {getDesignations(doc.employeeId)}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* ── Status: Who is going to sign now ── */}
-                    <td className="py-3.5 pr-6">
-                      {nextSigner ? (
-                        <div>
-                          <p className="font-semibold text-gray-800">
-                            {nextSigner.name}
-                          </p>
-                          {nextSigner.designation && (
-                            <p className="text-xs font-medium text-theme">
-                              {nextSigner.designation}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-600">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Completed
-                        </span>
-                      )}
-                    </td>
-
-                    {/* ── Submitted Document — opens in new window ── */}
-                    <td className="py-3.5" onClick={(e) => e.stopPropagation()}>
-                      {hasSubmittedDoc ? (
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            window.open(doc.signedDocument, '_blank')
-                          }
-                        >
-                          <FileSignature className="mr-1.5 h-3.5 w-3.5" />
-                          View Document
-                          <ExternalLink className="ml-1.5 h-3 w-3 opacity-70" />
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-3.5" onClick={(e) => e.stopPropagation()}>
-                      {!nextSigner && (
-                        <Button size="sm" onClick={() => setDocToSaveToProfile(doc)}>
-                          <UserCheck className="mr-1.5 h-3.5 w-3.5" />
-                          Save To Profile
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <DataGrid
+            unstyled
+            columns={columns}
+            data={documents}
+            meta={{ setDocToSaveToProfile }}
+            getRowId={(doc) => doc._id}
+            rowClassName="group cursor-pointer border-b border-gray-100 transition-colors hover:bg-gray-50"
+            rowProps={(doc) => ({ onClick: () => setSelectedDoc(doc) })}
+            className="w-full border-collapse text-sm"
+            headerRowClassName="border-b text-left text-xs font-bold uppercase tracking-wide"
+          />
         </div>
 
         {/* ── RIGHT: Sidebar (Timeline & Overview) ── */}

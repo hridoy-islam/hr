@@ -9,13 +9,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -34,6 +31,79 @@ interface DisciplinaryRow {
   issueDeadline: string | null;
   status: 'overdue' | 'due-soon';
 }
+
+interface TableMeta {
+  formatDate: (dateString: string | null) => string;
+  getStatusBadge: any;
+  handleEmployeeClick: (employeeId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<DisciplinaryRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900">
+          {row.firstName} {row.lastName}
+        </span>
+        <span className="text-sm text-gray-500">{row.email}</span>
+      </div>
+    ),
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((row) => row.issueDeadline, {
+    id: 'resolutionDeadline',
+    header: 'Resolution Deadline',
+    cell: ({ row: { original: row }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return (
+        <div className="flex items-center gap-2 text-gray-700">
+          <Calendar className="h-4 w-4 text-gray-400" />
+          <span>{formatDate(row.issueDeadline)}</span>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((row) => row.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: row }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(row.status);
+    },
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: row }, table }) => {
+      const { handleEmployeeClick } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleEmployeeClick(row.employeeId);
+          }}
+          className="bg-theme text-white hover:bg-theme/90"
+        >
+          Manage Issue
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right'
+    }
+  })
+]);
 
 const DisciplinaryExpiryPage = () => {
   const navigate = useNavigate();
@@ -137,74 +207,24 @@ const DisciplinaryExpiryPage = () => {
             </div>
           ) : (
             <div className="">
-              <Table>
-                <TableHeader>
-                  <TableRow className="">
-                    <TableHead className="font-semibold text-gray-900">
-                      Employee
-                    </TableHead>
-                    <TableHead className="font-semibold text-gray-900">
-                      Resolution Deadline
-                    </TableHead>
-                    <TableHead className="font-semibold text-gray-900">
-                      Status
-                    </TableHead>
-                    <TableHead className="text-right font-semibold text-gray-900">
-                      Action
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={4} className="h-32 text-center">
-                        <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
-                          <CheckCircle2 className="h-8 w-8 text-green-500/50" />
-                          <p>No active disciplinary issues found.</p>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    data.map((row) => (
-                      <TableRow
-                        key={row._id}
-                        className="cursor-pointer transition-colors hover:bg-gray-50"
-                        onClick={() => handleEmployeeClick(row.employeeId)}
-                      >
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {row.firstName} {row.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {row.email}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-gray-700">
-                            <Calendar className="h-4 w-4 text-gray-400" />
-                            <span>{formatDate(row.issueDeadline)}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell>{getStatusBadge(row.status)}</TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEmployeeClick(row.employeeId);
-                            }}
-                            className="bg-theme text-white hover:bg-theme/90"
-                          >
-                            Manage Issue
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={data}
+                meta={{ formatDate, getStatusBadge, handleEmployeeClick }}
+                getRowId={(row) => row._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(row) => ({ onClick: () => handleEmployeeClick(row.employeeId) })}
+                placeholder={
+                  data.length === 0 ? (
+                    <DataGridMessage className="h-32 text-center">
+                      <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
+                        <CheckCircle2 className="h-8 w-8 text-green-500/50" />
+                        <p>No active disciplinary issues found.</p>
+                      </div>
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

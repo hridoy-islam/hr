@@ -9,13 +9,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -49,6 +46,79 @@ interface ComplianceRow {
   // Status calculated on-the-fly
   status?: 'missing' | 'expired' | 'expiring-soon' | 'active';
 }
+
+interface TableMeta {
+  formatDate: (dateString: string | null) => string;
+  getStatusBadge: any;
+  getComplianceStatus: (
+    dateString: string | null
+  ) => 'missing' | 'expired' | 'expiring-soon' | 'active';
+  handleUpdateClick: any;
+}
+
+const columnHelper = createGridColumnHelper<ComplianceRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((emp) => `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: emp } }) => (
+      <>
+        <p className="font-medium text-gray-900">
+          {emp.firstName} {emp.lastName}
+        </p>
+        <p className="text-sm text-gray-500">{emp.email}</p>
+      </>
+    )
+  }),
+  columnHelper.accessor((emp) => emp.visaStartDate, {
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(emp.visaStartDate);
+    },
+    meta: { cellClassName: 'font-medium text-gray-600' }
+  }),
+  columnHelper.accessor((emp) => emp.visaExpiry, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(emp.visaExpiry);
+    },
+    meta: { cellClassName: 'font-medium' }
+  }),
+  columnHelper.accessor((emp) => emp.visaExpiry, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: emp }, table }) => {
+      const { getStatusBadge, getComplianceStatus } = table.options.meta!;
+      const status = getComplianceStatus(emp.visaExpiry);
+      return getStatusBadge(status);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: emp }, table }) => {
+      const { handleUpdateClick, getComplianceStatus } = table.options.meta!;
+      const status = getComplianceStatus(emp.visaExpiry);
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => handleUpdateClick(e, emp, status)}
+          className="bg-theme hover:bg-theme/90 text-white"
+        >
+          Update
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const VisaExpiryPage = () => {
   const navigate = useNavigate();
@@ -355,64 +425,27 @@ const VisaExpiryPage = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-gray-50">
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Start Date</TableHead>
-                    <TableHead>Expiry Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {employees.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={5}
-                        className="py-8 text-center text-gray-500"
-                      >
-                        No non-compliant employees found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    employees.map((emp) => {
-                      const status = getComplianceStatus(emp.visaExpiry);
-
-                      return (
-                        <TableRow
-                          key={emp._id}
-                          className="cursor-pointer transition-colors hover:bg-gray-50"
-                          onClick={() => handleEmployeeClick(emp._id)}
-                        >
-                          <TableCell>
-                            <p className="font-medium text-gray-900">
-                              {emp.firstName} {emp.lastName}
-                            </p>
-                            <p className="text-sm text-gray-500">{emp.email}</p>
-                          </TableCell>
-                          <TableCell className="font-medium text-gray-600">
-                             {formatDate(emp.visaStartDate)}
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {formatDate(emp.visaExpiry)}
-                          </TableCell>
-                          <TableCell>{getStatusBadge(status)}</TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              onClick={(e) => handleUpdateClick(e, emp, status)}
-                              className="bg-theme hover:bg-theme/90 text-white"
-                            >
-                              Update
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={employees}
+                meta={{
+                  formatDate,
+                  getStatusBadge,
+                  getComplianceStatus,
+                  handleUpdateClick
+                }}
+                getRowId={(emp) => emp._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(emp) => ({ onClick: () => handleEmployeeClick(emp._id) })}
+                headerRowClassName="bg-gray-50"
+                placeholder={
+                  employees.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center text-gray-500">
+                      No non-compliant employees found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

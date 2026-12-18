@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import axiosInstance from '@/lib/axios';
 import { Button } from '@/components/ui/button';
@@ -6,13 +6,11 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -75,6 +73,112 @@ interface LogEntry {
   extendDeadline?: string;
   updatedBy: string | { firstName: string; lastName: string; name?: string };
 }
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  openEditLog: (entry: LogEntry) => void;
+}
+
+const columnHelper = createGridColumnHelper<LogEntry, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((entry) => entry.title, {
+    id: 'activity',
+    header: 'Activity',
+    cell: ({ row: { original: entry } }) => entry.title || 'Update',
+    meta: {
+      headerClassName: 'w-[40%]',
+      cellClassName: 'w-[40%] font-medium break-words whitespace-normal'
+    }
+  }),
+  columnHelper.accessor((entry) => new Date(entry.date), {
+    id: 'date',
+    header: 'Updated By',
+    cell: ({ row: { original: entry } }) => (
+      <div className="flex flex-col text-xs font-medium">
+        <span className="font-medium">
+          {entry.updatedBy && typeof entry.updatedBy === 'object'
+            ? entry.updatedBy.name ||
+              `${entry.updatedBy.firstName ?? ''} ${
+                entry.updatedBy.lastName ?? ''
+              }`.trim()
+            : 'System'}
+        </span>
+        <span className="text-black font-normal">
+          {moment(entry.date).format('DD MMM YYYY')}
+        </span>
+      </div>
+    )
+  }),
+  columnHelper.accessor((entry) => entry.note, {
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: entry } }) => (
+      <p
+        className="w-full break-words whitespace-normal text-sm "
+        title={entry.note}
+      >
+        {entry.note || '-'}
+      </p>
+    ),
+    meta: { headerClassName: 'w-[30%]', cellClassName: 'w-[30%]' }
+  }),
+  columnHelper.display({
+    id: 'documentS',
+    header: 'Document(s)',
+    cell: ({ row: { original: entry }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-col items-end gap-1">
+          {Array.isArray(entry.document) &&
+          entry.document.filter((doc) => doc?.trim()).length > 0 ? (
+            entry.document
+              .filter((doc) => doc?.trim())
+              .map((docUrl, idx) => (
+                <Button
+                  key={idx}
+                  size="sm"
+                  className="h-8"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleViewDocument(docUrl);
+                  }}
+                >
+                  <Eye className="mr-2 h-4 w-4" />
+                  Document {idx + 1}
+                </Button>
+              ))
+          ) : (
+            <span className="text-gray-300">-</span>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-center', cellClassName: 'text-right' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: entry }, table }) => {
+      const { openEditLog } = table.options.meta!;
+
+      return (
+        <Button
+          size={'icon'}
+          variant={'outline'}
+          onClick={(e) => {
+            e.stopPropagation();
+            openEditLog(entry);
+          }}
+        >
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right w-12' }
+  })
+]);
 
 export default function ViewAuditPage() {
   const { id: companyId, auditId } = useParams<{
@@ -854,112 +958,23 @@ export default function ViewAuditPage() {
     </h2>
 
     <div className="overflow-hidden rounded-md border border-gray-200 bg-white">
-      <Table className="table-fixed w-full">
-        <TableHeader>
-          <TableRow>
-            {/* 40% Width for Activity */}
-            <TableHead className="w-[40%]">Activity</TableHead>
-            <TableHead>Updated By</TableHead>
-            {/* 30% Width for Note */}
-            <TableHead className="w-[30%]">Note</TableHead>
-            <TableHead className="text-center">Document(s)</TableHead>
-            <TableHead className="text-right">Action</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {!audit.logs || audit.logs.length === 0 ? (
-            <TableRow>
-              <TableCell
-                colSpan={5}
-                className="py-8 text-center italic text-black"
-              >
-                No history records found.
-              </TableCell>
-            </TableRow>
-          ) : (
-            audit.logs
-              .slice()
-              .sort(
-                (a: any, b: any) =>
-                  new Date(b.date).getTime() -
-                  new Date(a.date).getTime()
-              )
-              .map((entry: LogEntry) => (
-                <TableRow
-                  key={entry._id || Math.random()}
-                  className="cursor-pointer hover:bg-gray-50"
-                  onClick={() => setViewLogEntry(entry)}
-                >
-                  <TableCell className="w-[40%] font-medium break-words whitespace-normal">
-                    {entry.title || 'Update'}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col text-xs font-medium">
-                      <span className="font-medium">
-                        {entry.updatedBy &&
-                        typeof entry.updatedBy === 'object'
-                          ? entry.updatedBy.name ||
-                            `${entry.updatedBy.firstName ?? ''} ${
-                              entry.updatedBy.lastName ?? ''
-                            }`.trim()
-                          : 'System'}
-                      </span>
-                      <span className="text-black font-normal">
-                        {moment(entry.date).format('DD MMM YYYY')}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="w-[30%]">
-                    <p
-                      className="w-full break-words whitespace-normal text-sm "
-                      title={entry.note}
-                    >
-                      {entry.note || '-'}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-col items-end gap-1">
-                      {Array.isArray(entry.document) &&
-                      entry.document.filter((doc) => doc?.trim())
-                        .length > 0 ? (
-                        entry.document
-                          .filter((doc) => doc?.trim())
-                          .map((docUrl, idx) => (
-                            <Button
-                              key={idx}
-                              size="sm"
-                              className="h-8"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleViewDocument(docUrl);
-                              }}
-                            >
-                              <Eye className="mr-2 h-4 w-4" />
-                              Document {idx + 1}
-                            </Button>
-                          ))
-                      ) : (
-                        <span className="text-gray-300">-</span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right w-12">
-                    <Button
-                      size={'icon'}
-                      variant={'outline'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditLog(entry);
-                      }}
-                    >
-                      <Pen className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-          )}
-        </TableBody>
-      </Table>
+      <DataGrid
+        columns={columns}
+        data={audit.logs}
+        meta={{ handleViewDocument, openEditLog }}
+        initialSorting={NEWEST_FIRST}
+        getRowId={(entry) => entry._id || Math.random()}
+        rowClassName="cursor-pointer hover:bg-gray-50"
+        rowProps={(entry) => ({ onClick: () => setViewLogEntry(entry) })}
+        className="table-fixed w-full"
+        placeholder={
+          !audit.logs || audit.logs.length === 0 ? (
+            <DataGridMessage className="py-8 text-center italic text-black">
+              No history records found.
+            </DataGridMessage>
+          ) : null
+        }
+      />
     </div>
   </div>
 </div>

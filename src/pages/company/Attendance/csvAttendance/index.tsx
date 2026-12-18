@@ -10,13 +10,9 @@ import {
   CardTitle
 } from '@/components/ui/card';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   X,
@@ -108,6 +104,213 @@ const calculateDisplayDuration = (sDate: string, sTime: string, sSuffix: string,
   const mins = duration.minutes();
   return `${hours}:${mins}`;
 };
+
+interface TableMeta {
+  getSafeDateObject: (dateStr: string) => Date | null;
+  handleInputChange: (
+    id: string,
+    field: keyof AttendanceStagedItem,
+    value: string
+  ) => void;
+  handleTimeBlur: (
+    id: string,
+    field: 'startTime' | 'endTime',
+    value: string
+  ) => void;
+  approveAttendance: (item: AttendanceStagedItem) => Promise<void>;
+  removeRowFromStaging: (itemId: string) => Promise<void>;
+  processingId: string | null;
+}
+
+const columnHelper = createGridColumnHelper<AttendanceStagedItem, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => row.name, {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => {
+      const hasUser = !!row.userId;
+      return (
+        <div className="flex flex-row items-center gap-1">
+          <span className="text-sm font-medium">{row.name}</span>
+          {!hasUser && (
+            <span className="inline-flex items-center rounded-md border border-red-300 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">
+              Not Found
+            </span>
+          )}
+        </div>
+      );
+    }
+  }),
+  columnHelper.accessor((row) => row.email, {
+    id: 'email',
+    header: 'Email',
+    cell: ({ row: { original: row } }) => (
+      <span className="text-sm ">{row.email}</span>
+    )
+  }),
+  columnHelper.accessor((row) => row.phone, {
+    id: 'phone',
+    header: 'Phone',
+    cell: ({ row: { original: row } }) => (
+      <span className="text-sm ">{row.phone}</span>
+    )
+  }),
+  columnHelper.display({
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: row }, table }) => {
+      const { getSafeDateObject, handleInputChange } = table.options.meta!;
+
+      return (
+        <div className="w-[130px]">
+          {/* FIX 2: Check isValid() before .toDate() to prevent crash */}
+          <DatePicker
+            selected={getSafeDateObject(row.startDate)}
+            onChange={(date: Date | null) =>
+              handleInputChange(
+                row._id,
+                'startDate',
+                date ? moment(date).format('YYYY-MM-DD') : ''
+              )
+            }
+            dateFormat="dd-MM-yyyy"
+            className="flex h-8 w-full rounded-md border border-gray-300 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors"
+            placeholderText="DD-MM-YYYY"
+            portalId="root"
+            showMonthDropdown
+            showYearDropdown
+            dropdownMode="select"
+          />
+        </div>
+      );
+    },
+    meta: { headerClassName: 'max-w-[140px]' }
+  }),
+  columnHelper.display({
+    id: 'startTime',
+    header: 'Start Time',
+    cell: ({ row: { original: row }, table }) => {
+      const { handleInputChange, handleTimeBlur } = table.options.meta!;
+
+      return (
+        <Input
+          value={row.startTime}
+          onChange={(e) =>
+            handleInputChange(row._id, 'startTime', e.target.value)
+          }
+          onBlur={(e) => handleTimeBlur(row._id, 'startTime', e.target.value)}
+          placeholder="09:00"
+          className="h-8 w-20 font-mono text-sm"
+          maxLength={5}
+        />
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: row }, table }) => {
+      const { getSafeDateObject, handleInputChange } = table.options.meta!;
+
+      return (
+        <div className="w-[130px]">
+          {/* FIX 2: Check isValid() before .toDate() to prevent crash */}
+          <DatePicker
+            selected={getSafeDateObject(row.endDate)}
+            onChange={(date: Date | null) =>
+              handleInputChange(
+                row._id,
+                'endDate',
+                date ? moment(date).format('YYYY-MM-DD') : ''
+              )
+            }
+            dateFormat="dd-MM-yyyy"
+            className="flex h-8 w-full rounded-md border border-gray-300 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors"
+            placeholderText="DD-MM-YYYY"
+            portalId="root"
+            showMonthDropdown
+            showYearDropdown
+            dropdownMode="select"
+          />
+        </div>
+      );
+    },
+    meta: { headerClassName: 'max-w-[140px]' }
+  }),
+  columnHelper.display({
+    id: 'endTime',
+    header: 'End Time',
+    cell: ({ row: { original: row }, table }) => {
+      const { handleInputChange, handleTimeBlur } = table.options.meta!;
+
+      return (
+        <Input
+          value={row.endTime}
+          onChange={(e) =>
+            handleInputChange(row._id, 'endTime', e.target.value)
+          }
+          onBlur={(e) => handleTimeBlur(row._id, 'endTime', e.target.value)}
+          placeholder="18:00"
+          className="h-8 w-20 font-mono text-sm"
+          maxLength={5}
+        />
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'duration',
+    header: 'Duration',
+    cell: ({ row: { original: row } }) => {
+      const isDurationValid = row.numericDuration > 0;
+      return (
+        <div
+          className={`flex items-center gap-1 whitespace-nowrap font-mono text-sm ${!isDurationValid ? 'font-bold text-red-500' : 'text-gray-600'}`}
+        >
+          <span>{row.duration}</span>
+        </div>
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: row }, table }) => {
+      const { approveAttendance, removeRowFromStaging, processingId } =
+        table.options.meta!;
+      const hasUser = !!row.userId;
+      const isProcessing = processingId === row._id;
+      const isDurationValid = row.numericDuration > 0;
+      const canApprove = hasUser && isDurationValid && !isProcessing;
+      return (
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            className="h-8 w-8 bg-green-600 p-0 hover:bg-green-700"
+            disabled={!canApprove}
+            onClick={() => approveAttendance(row)}
+          >
+            {isProcessing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4" />
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            className="h-8 w-8 p-0"
+            disabled={isProcessing}
+            onClick={() => removeRowFromStaging(row._id)}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export default function BulkAttendancePage() {
   const [stagedData, setStagedData] = useState<AttendanceStagedItem[]>([]);
@@ -530,133 +733,23 @@ export default function BulkAttendancePage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Employee</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Phone</TableHead>
-                      <TableHead className='max-w-[140px]'>Start Date</TableHead>
-                      <TableHead>Start Time</TableHead>
-                      <TableHead className='max-w-[140px]'>End Date</TableHead>
-                      <TableHead>End Time</TableHead>
-                      <TableHead>Duration</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {stagedData.map((row) => {
-                      const hasUser = !!row.userId;
-                      const isProcessing = processingId === row._id;
-                      const isDurationValid = row.numericDuration > 0;
-                      const canApprove = hasUser && isDurationValid && !isProcessing;
-
-                      return (
-                        <TableRow
-                          key={row._id}
-                          className={!hasUser ? 'bg-red-50 hover:bg-red-100' : ''}
-                        >
-                          <TableCell>
-                            <div className="flex flex-row items-center gap-1">
-                              <span className="text-sm font-medium">{row.name}</span>
-                              {!hasUser && (
-                                <span className="inline-flex items-center rounded-md border border-red-300 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">
-                                  Not Found
-                                </span>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell><span className="text-sm ">{row.email}</span></TableCell>
-                          <TableCell><span className="text-sm ">{row.phone}</span></TableCell>
-
-                          <TableCell>
-                            <div className="w-[130px]">
-                              {/* FIX 2: Check isValid() before .toDate() to prevent crash */}
-                              <DatePicker
-                                selected={getSafeDateObject(row.startDate)}
-                                onChange={(date: Date | null) => handleInputChange(row._id, 'startDate', date ? moment(date).format('YYYY-MM-DD') : '')}
-                                dateFormat="dd-MM-yyyy"
-                                className="flex h-8 w-full rounded-md border border-gray-300 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors"
-                                placeholderText="DD-MM-YYYY"
-                                portalId='root'
-                                showMonthDropdown
-                                showYearDropdown
-                                dropdownMode='select'
-                              />
-                            </div>
-                          </TableCell>
-
-                          <TableCell>
-                            <Input
-                              value={row.startTime}
-                              onChange={(e) => handleInputChange(row._id, 'startTime', e.target.value)}
-                              onBlur={(e) => handleTimeBlur(row._id, 'startTime', e.target.value)}
-                              placeholder="09:00"
-                              className="h-8 w-20 font-mono text-sm"
-                              maxLength={5}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <div className="w-[130px]">
-                               {/* FIX 2: Check isValid() before .toDate() to prevent crash */}
-                              <DatePicker
-                                selected={getSafeDateObject(row.endDate)}
-                                onChange={(date: Date | null) => handleInputChange(row._id, 'endDate', date ? moment(date).format('YYYY-MM-DD') : '')}
-                                dateFormat="dd-MM-yyyy"
-                                className="flex h-8 w-full rounded-md border border-gray-300 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors"
-                                placeholderText="DD-MM-YYYY"
-                                portalId='root'
-                                showMonthDropdown
-                                showYearDropdown
-                                dropdownMode='select'
-                              />
-                            </div>
-                          </TableCell>
-
-                          <TableCell>
-                            <Input
-                              value={row.endTime}
-                              onChange={(e) => handleInputChange(row._id, 'endTime', e.target.value)}
-                              onBlur={(e) => handleTimeBlur(row._id, 'endTime', e.target.value)}
-                              placeholder="18:00"
-                              className="h-8 w-20 font-mono text-sm"
-                              maxLength={5}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <div className={`flex items-center gap-1 whitespace-nowrap font-mono text-sm ${!isDurationValid ? 'font-bold text-red-500' : 'text-gray-600'}`}>
-                              <span>{row.duration}</span>
-                            </div>
-                          </TableCell>
-
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-2">
-                              <Button
-                                size="sm"
-                                className="h-8 w-8 bg-green-600 p-0 hover:bg-green-700"
-                                disabled={!canApprove}
-                                onClick={() => approveAttendance(row)}
-                              >
-                                {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                className="h-8 w-8 p-0"
-                                disabled={isProcessing}
-                                onClick={() => removeRowFromStaging(row._id)}
-                              >
-                                <X className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+                <DataGrid
+                  columns={columns}
+                  data={stagedData}
+                  meta={{
+                    getSafeDateObject,
+                    handleInputChange,
+                    handleTimeBlur,
+                    approveAttendance,
+                    removeRowFromStaging,
+                    processingId
+                  }}
+                  getRowId={(row) => row._id}
+                  rowProps={(row) => {
+                    const hasUser = !!row.userId;
+                    return { className: !hasUser ? 'bg-red-50 hover:bg-red-100' : '' };
+                  }}
+                />
               </div>
             )}
           </CardContent>

@@ -6,13 +6,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -34,6 +31,72 @@ interface ComplianceRow {
   // Status calculated on-the-fly
   status?: 'not-scheduled' | 'overdue' | 'due-soon' | 'scheduled';
 }
+
+interface TableMeta {
+  formatDate: (dateString: string | null) => string;
+  getStatusBadge: any;
+  getComplianceStatus: (
+    dateString: string | null
+  ) => 'not-scheduled' | 'overdue' | 'due-soon' | 'scheduled';
+  handleEmployeeClick: (employeeId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<ComplianceRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((emp) => `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: emp } }) => (
+      <>
+        <p className="font-medium text-gray-900">
+          {emp.firstName} {emp.lastName}
+        </p>
+        <p className="text-sm text-gray-500">{emp.email}</p>
+      </>
+    )
+  }),
+  columnHelper.accessor((emp) => emp.scheduledDate, {
+    id: 'scheduledDate',
+    header: 'Scheduled Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(emp.scheduledDate);
+    },
+    meta: { cellClassName: 'font-medium text-gray-600' }
+  }),
+  columnHelper.accessor((emp) => emp.scheduledDate, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: emp }, table }) => {
+      const { getStatusBadge, getComplianceStatus } = table.options.meta!;
+      const status = getComplianceStatus(emp.scheduledDate);
+      return getStatusBadge(status);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: emp }, table }) => {
+      const { handleEmployeeClick } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleEmployeeClick(emp._id);
+          }}
+          className="bg-theme hover:bg-theme/90 text-white"
+        >
+          View
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const SupervisionExpiryPage = () => {
   const navigate = useNavigate();
@@ -186,63 +249,26 @@ const SupervisionExpiryPage = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="">
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Scheduled Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {employees.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={4}
-                        className="py-8 text-center text-gray-500"
-                      >
-                        No pending supervisions found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    employees.map((emp) => {
-                      const status = getComplianceStatus(emp.scheduledDate);
-
-                      return (
-                        <TableRow
-                          key={emp._id}
-                          className="cursor-pointer transition-colors hover:bg-gray-50"
-                          onClick={() => handleEmployeeClick(emp._id)}
-                        >
-                          <TableCell>
-                            <p className="font-medium text-gray-900">
-                              {emp.firstName} {emp.lastName}
-                            </p>
-                            <p className="text-sm text-gray-500">{emp.email}</p>
-                          </TableCell>
-                          <TableCell className="font-medium text-gray-600">
-                             {formatDate(emp.scheduledDate)}
-                          </TableCell>
-                          <TableCell>{getStatusBadge(status)}</TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleEmployeeClick(emp._id);
-                              }}
-                              className="bg-theme hover:bg-theme/90 text-white"
-                            >
-                              View
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={employees}
+                meta={{
+                  formatDate,
+                  getStatusBadge,
+                  getComplianceStatus,
+                  handleEmployeeClick
+                }}
+                getRowId={(emp) => emp._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(emp) => ({ onClick: () => handleEmployeeClick(emp._id) })}
+                placeholder={
+                  employees.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center text-gray-500">
+                      No pending supervisions found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

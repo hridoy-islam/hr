@@ -2,13 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Users, Pen, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -16,6 +13,44 @@ import { Input } from '@/components/ui/input';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { CompanyAdminDialog } from './components/CompanyAdminDialog';
 import { useNavigate, useParams } from 'react-router-dom';
+
+interface TableMeta {
+  handleAccess: (user: any) => void;
+  handleEdit: (user: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((user) => user.name, {
+    id: 'name',
+    header: 'Name',
+    meta: { sortKey: 'name', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((user) => user.email, { id: 'email', meta: { sortKey: 'email' }, header: 'Email' }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: user }, table }) => {
+      const { handleAccess, handleEdit } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row gap-2">
+          <Button size="sm" onClick={() => handleAccess(user)}>
+            Manage Access Control
+          </Button>
+          <Button size="sm" onClick={() => handleEdit(user)}>
+            <Pen className="h-4 w-4 mr-2" /> Edit
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right',
+      cellClassName: 'text-right flex flex-row justify-end'
+    }
+  })
+]);
 
 export default function CompanyAdminPage() {
   const [attendees, setAttendees] = useState<any[]>([]);
@@ -27,6 +62,12 @@ export default function CompanyAdminPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(30);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const navigate = useNavigate()
   const fetchData = async (page: number, limit: number, search = '') => {
@@ -36,6 +77,7 @@ export default function CompanyAdminPage() {
         params: {
           page,
           limit,
+          sort,
           role: 'companyAdmin',
           company:companyId,
           ...(search ? { searchTerm: search } : {})
@@ -51,8 +93,8 @@ export default function CompanyAdminPage() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -111,42 +153,13 @@ export default function CompanyAdminPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {attendees.map((user) => (
-                <TableRow key={user._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {user.name}
-                  </TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell className="text-right flex flex-row justify-end">
-                    <div className='flex flex-row gap-2'>
-
-                    <Button
-                      size="sm"
-                      onClick={() => handleAccess(user)}
-                      >
-                      Manage Access Control
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => handleEdit(user)}
-                      >
-                      <Pen className="h-4 w-4 mr-2" /> Edit
-                    </Button>
-                      </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={attendees}
+            serverSort={serverSort}
+            meta={{ handleAccess, handleEdit }}
+            getRowId={(user) => user._id}
+          />
         )}
 
         {totalPages > 1 && (

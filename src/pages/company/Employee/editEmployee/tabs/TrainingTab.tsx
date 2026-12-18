@@ -13,13 +13,10 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import {
   Eye,
   Plus,
@@ -90,6 +87,163 @@ type FormDataState = {
   status: string;
   isOptional: boolean;
 };
+
+const getLatestCompletionLog = (record: EmployeeTrainingRecord) => {
+  if (!record.completionHistory || record.completionHistory.length === 0) {
+    return null;
+  }
+
+  return record.completionHistory[record.completionHistory.length - 1];
+};
+
+const getStatusDetails = (record: EmployeeTrainingRecord) => {
+  const { status, expireDate, trainingId, assignedDate, isOptional } = record;
+
+  // If assignedDate and expireDate are null, check completion history
+  if (!assignedDate && !expireDate) {
+    const latestLog = getLatestCompletionLog(record);
+    if (latestLog) {
+      return {
+        label: 'Completed',
+        className: 'bg-green-100 text-green-800 border-green-200',
+        icon: <CheckCircle className="h-3 w-3" />
+      };
+    }
+    // If no completion history, show as Pending
+    return {
+      label: 'Pending',
+      className: 'bg-blue-100 text-blue-800 border-blue-200',
+      icon: <Clock className="h-3 w-3" />
+    };
+  }
+
+  // 1. Completed
+  if (status === 'completed') {
+    return {
+      label: 'Completed',
+      className: 'bg-green-100 text-green-800 border-green-200',
+      icon: <CheckCircle className="h-3 w-3" />
+    };
+  }
+
+  const today = moment();
+  const expiry = moment(expireDate);
+  // Use training specific reminder days or default to 30
+  const reminderDays = trainingId?.reminderBeforeDays || 30;
+  const reminderDate = moment(expireDate).subtract(reminderDays, 'days');
+
+  // 3. Expired
+  if (today.isAfter(expiry, 'day')) {
+    return {
+      label: 'Expired',
+      className: 'bg-red-100 text-red-800 border-red-200',
+      icon: <AlertCircle className="h-3 w-3" />
+    };
+  }
+
+  // 4. Expiring Soon (Between reminder date and expiry date)
+  if (today.isSameOrAfter(reminderDate, 'day')) {
+    return {
+      label: 'Expiring Soon',
+      className: 'bg-orange-100 text-orange-800 border-orange-200',
+      icon: <AlertTriangle className="h-3 w-3" />
+    };
+  }
+
+  // 5. In Progress
+  return {
+    label: 'In Progress',
+    className: 'bg-blue-100 text-blue-800 border-blue-200',
+    icon: <Clock className="h-3 w-3" />
+  };
+};
+
+const getDisplayDates = (record: EmployeeTrainingRecord) => {
+  if (!record.assignedDate && !record.expireDate) {
+    const latestLog = getLatestCompletionLog(record);
+    if (latestLog) {
+      return {
+        assignedDate: latestLog.assignedDate || null,
+        expireDate: latestLog.expireDate || null
+      };
+    }
+  }
+  return {
+    assignedDate: record.assignedDate,
+    expireDate: record.expireDate
+  };
+};
+
+interface TableMeta {
+  navigate: any;
+}
+
+const columnHelper = createGridColumnHelper<
+  EmployeeTrainingRecord,
+  TableMeta
+>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((t) => t.trainingId?.name, {
+    id: 'trainingName',
+    header: 'Training Name',
+    cell: ({ row: { original: t } }) => (
+      <div className="flex items-center gap-2">
+        {t.trainingId?.name || 'Unknown Training'}
+      </div>
+    ),
+    meta: { cellClassName: 'font-medium' }
+  }),
+  columnHelper.accessor((t) => getDisplayDates(t).assignedDate, {
+    id: 'assignedDate',
+    header: 'Assigned Date',
+    cell: ({ row: { original: t }, table }) => {
+      const displayDates = getDisplayDates(t);
+      return displayDates.assignedDate
+        ? moment(displayDates.assignedDate).format('DD MMM YYYY')
+        : '-';
+    }
+  }),
+  columnHelper.accessor((t) => getDisplayDates(t).expireDate, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: t }, table }) => {
+      const displayDates = getDisplayDates(t);
+      return displayDates.expireDate
+        ? moment(displayDates.expireDate).format('DD MMM YYYY')
+        : '-';
+    }
+  }),
+  columnHelper.accessor((t) => getStatusDetails(t).label, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: t }, table }) => {
+      const statusInfo = getStatusDetails(t);
+      return (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusInfo.className}`}
+        >
+          {statusInfo.icon}
+          {statusInfo.label}
+        </span>
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: t }, table }) => {
+      const { navigate } = table.options.meta!;
+
+      return (
+        <Button size="sm" onClick={() => navigate(`training-details/${t._id}`)}>
+          <Eye className="mr-1 h-4 w-4" /> View
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const TrainingTab: React.FC = () => {
   const navigate = useNavigate();
@@ -243,92 +397,6 @@ const TrainingTab: React.FC = () => {
 
   // --- 4. Helper: Get the latest completion history log ---
   // --- 6. Helper: Get display dates for records with null assignedDate/expireDate ---
-  const getLatestCompletionLog = (record: EmployeeTrainingRecord) => {
-    if (!record.completionHistory || record.completionHistory.length === 0) {
-      return null;
-    }
-
-    return record.completionHistory[record.completionHistory.length - 1];
-  };
-
-  const getStatusDetails = (record: EmployeeTrainingRecord) => {
-    const { status, expireDate, trainingId, assignedDate, isOptional } = record;
-
-    // If assignedDate and expireDate are null, check completion history
-    if (!assignedDate && !expireDate) {
-      const latestLog = getLatestCompletionLog(record);
-      if (latestLog) {
-        return {
-          label: 'Completed',
-          className: 'bg-green-100 text-green-800 border-green-200',
-          icon: <CheckCircle className="h-3 w-3" />
-        };
-      }
-      // If no completion history, show as Pending
-      return {
-        label: 'Pending',
-        className: 'bg-blue-100 text-blue-800 border-blue-200',
-        icon: <Clock className="h-3 w-3" />
-      };
-    }
-
-    // 1. Completed
-    if (status === 'completed') {
-      return {
-        label: 'Completed',
-        className: 'bg-green-100 text-green-800 border-green-200',
-        icon: <CheckCircle className="h-3 w-3" />
-      };
-    }
-
-    const today = moment();
-    const expiry = moment(expireDate);
-    // Use training specific reminder days or default to 30
-    const reminderDays = trainingId?.reminderBeforeDays || 30;
-    const reminderDate = moment(expireDate).subtract(reminderDays, 'days');
-
-    // 3. Expired
-    if (today.isAfter(expiry, 'day')) {
-      return {
-        label: 'Expired',
-        className: 'bg-red-100 text-red-800 border-red-200',
-        icon: <AlertCircle className="h-3 w-3" />
-      };
-    }
-
-    // 4. Expiring Soon (Between reminder date and expiry date)
-    if (today.isSameOrAfter(reminderDate, 'day')) {
-      return {
-        label: 'Expiring Soon',
-        className: 'bg-orange-100 text-orange-800 border-orange-200',
-        icon: <AlertTriangle className="h-3 w-3" />
-      };
-    }
-
-    // 5. In Progress
-    return {
-      label: 'In Progress',
-      className: 'bg-blue-100 text-blue-800 border-blue-200',
-      icon: <Clock className="h-3 w-3" />
-    };
-  };
-
-  const getDisplayDates = (record: EmployeeTrainingRecord) => {
-    if (!record.assignedDate && !record.expireDate) {
-      const latestLog = getLatestCompletionLog(record);
-      if (latestLog) {
-        return {
-          assignedDate: latestLog.assignedDate || null,
-          expireDate: latestLog.expireDate || null
-        };
-      }
-    }
-    return {
-      assignedDate: record.assignedDate,
-      expireDate: record.expireDate
-    };
-  };
-
   // --- 7. Sort training records - Active/In Progress first, then Completed at bottom ---
   const sortedTrainings = [...employeeTrainings].sort((a, b) => {
     const statusInfoA = getStatusDetails(a);
@@ -397,81 +465,24 @@ const TrainingTab: React.FC = () => {
 
         {/* Data Table */}
         <div className="overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Training Name</TableHead>
-                <TableHead>Assigned Date</TableHead>
-                <TableHead>Expiry Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center">
-                    <BlinkingDots size="large" color="bg-theme" />
-                  </TableCell>
-                </TableRow>
-              ) : sortedTrainings.length > 0 ? (
-                sortedTrainings.map((t) => {
-                  // Calculate status for this row
-                  const statusInfo = getStatusDetails(t);
-                  const displayDates = getDisplayDates(t);
-
-                  return (
-                    <TableRow key={t._id} className="hover:bg-gray-50/50">
-                      <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                          {t.trainingId?.name || 'Unknown Training'}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {displayDates.assignedDate
-                          ? moment(displayDates.assignedDate).format(
-                              'DD MMM YYYY'
-                            )
-                          : '-'}
-                      </TableCell>
-                      <TableCell>
-                        {displayDates.expireDate
-                          ? moment(displayDates.expireDate).format(
-                              'DD MMM YYYY'
-                            )
-                          : '-'}
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusInfo.className}`}
-                        >
-                          {statusInfo.icon}
-                          {statusInfo.label}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          onClick={() => navigate(`training-details/${t._id}`)}
-                        >
-                          <Eye className="mr-1 h-4 w-4" /> View
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              ) : (
-                <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="h-32 text-center italic text-gray-500"
-                  >
-                    No training records found for this employee.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={sortedTrainings}
+            meta={{ navigate }}
+            getRowId={(t) => t._id}
+            rowClassName="hover:bg-gray-50/50"
+            placeholder={
+              loading ? (
+                <DataGridMessage className="h-24 text-center">
+                  <BlinkingDots size="large" color="bg-theme" />
+                </DataGridMessage>
+              ) : sortedTrainings.length > 0 ? null : (
+                <DataGridMessage className="h-32 text-center italic text-gray-500">
+                  No training records found for this employee.
+                </DataGridMessage>
+              )
+            }
+          />
         </div>
 
         {/* --- Assign Dialog --- */}

@@ -3,13 +3,10 @@ import { Pen, Plus, Download, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -28,6 +25,116 @@ import 'react-datepicker/dist/react-datepicker.css';
 import { NoticeDialog } from './components/NoticeDialog';
 import { useParams } from 'react-router-dom';
 
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  handleEdit: (notice: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((n) => n.noticeType, {
+    id: 'noticeType',
+    meta: { sortKey: 'noticeType' },
+    header: 'Notice Type',
+    cell: ({ row: { original: n } }) =>
+      n.noticeType.charAt(0).toUpperCase() + n.noticeType.slice(1)
+  }),
+  columnHelper.accessor((n) => n.noticeDescription, {
+    id: 'noticeDescription',
+    header: 'Notice Description',
+    meta: { sortKey: 'noticeDescription', headerClassName: 'w-[30%]' }
+  }),
+  columnHelper.accessor((n) => n.noticeDate, {
+    id: 'noticeDate',
+    meta: { sortKey: 'noticeDate' },
+    header: 'Notice Date',
+    cell: ({ row: { original: n } }) =>
+      moment(n.noticeDate).format('MMMM Do YYYY')
+  }),
+  columnHelper.accessor((n) => `${n.noticeBy?.firstName ?? ''} ${n.noticeBy?.lastName ?? ''}`.trim(), {
+    id: 'noticeBy',
+    meta: { sortKey: 'noticeBy.firstName,noticeBy.lastName' },
+    header: 'Notice By',
+    cell: ({ row: { original: n } }) =>
+      n.noticeBy?.firstName || n.noticeBy?.lastName
+        ? `${n.noticeBy?.firstName ?? ''} ${n.noticeBy?.lastName ?? ''}`.trim()
+        : n.noticeBy?.name
+  }),
+  columnHelper.accessor((n) => n.department?.[0]?.departmentName, {
+    id: 'department',
+    meta: { sortKey: 'department.departmentName' },
+    header: 'Department',
+    cell: ({ row: { original: n } }) =>
+      n.department?.map((d: any) => d.departmentName).join(', ') || '-'
+  }),
+  columnHelper.accessor((n) => n.designation?.[0]?.title, {
+    id: 'designation',
+    meta: { sortKey: 'designation.title' },
+    header: 'Designation',
+    cell: ({ row: { original: n } }) =>
+      n.designation?.map((d: any) => d.title).join(', ') || '-'
+  }),
+  columnHelper.accessor((n) => n.users?.[0]?.firstName, {
+    id: 'users',
+    meta: { sortKey: 'users.firstName' },
+    header: 'Users',
+    cell: ({ row: { original: n } }) =>
+      n.users?.map((u: any) => `${u.firstName} ${u.lastName}`).join(', ') || '-'
+  }),
+  columnHelper.display({
+    id: 'documents',
+    header: 'Documents',
+    cell: ({ row: { original: n }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return n.documents && n.documents.length > 0 ? (
+        n.documents.length === 1 ? (
+          <Button
+            size={'sm'}
+            onClick={() => handleViewDocument(n.documents[0])}
+          >
+            Document
+          </Button>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {n.documents.map((docUrl: string, idx: number) => (
+              <Button
+                size={'sm'}
+                key={idx}
+                onClick={() => handleViewDocument(docUrl)}
+              >
+                Document {idx + 1}
+              </Button>
+            ))}
+          </div>
+        )
+      ) : (
+        '-'
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: n }, table }) => {
+      const { handleEdit } = table.options.meta!;
+
+      return (
+        <Button
+          variant="ghost"
+          className="border-none bg-theme text-white hover:bg-theme/90"
+          size="icon"
+          onClick={() => handleEdit(n)}
+        >
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'w-32 text-center', cellClassName: 'text-center' }
+  })
+]);
+
 export default function CompanyNoticeBoard() {
   const [notice, setNotice] = useState<any[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -39,6 +146,12 @@ export default function CompanyNoticeBoard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   // Date picker
   const [dateRange, setDateRange] = useState<(Date | null)[]>([null, null]);
@@ -187,6 +300,7 @@ export default function CompanyNoticeBoard() {
           params: {
             page,
             limit: entries,
+            sort,
             ...(startStr && { startDate: startStr }),
             ...(endStr && { endDate: endStr }),
             ...(departmentIds?.length && {
@@ -289,6 +403,7 @@ export default function CompanyNoticeBoard() {
   }, [
     currentPage,
     entriesPerPage,
+    sort,
     selectedDepartments,
     selectedDesignations,
     selectedUsers,
@@ -409,91 +524,13 @@ export default function CompanyNoticeBoard() {
               No records found.
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Notice Type</TableHead>
-                  <TableHead className="w-[30%]">Notice Description</TableHead>
-                  <TableHead>Notice Date</TableHead>
-                  <TableHead>Notice By</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>Designation</TableHead>
-                  <TableHead>Users</TableHead>
-                  {/* ----------------- NEW DOCUMENTS COLUMN ----------------- */}
-                  <TableHead>Documents</TableHead>
-                  <TableHead className="w-32 text-center">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {notice.map((n) => (
-                  <TableRow key={n._id}>
-                    <TableCell>
-                      {n.noticeType.charAt(0).toUpperCase() +
-                        n.noticeType.slice(1)}
-                    </TableCell>
-                    <TableCell>{n.noticeDescription}</TableCell>
-                    <TableCell>
-                      {moment(n.noticeDate).format('MMMM Do YYYY')}
-                    </TableCell>
-                    <TableCell>
-                      {n.noticeBy?.firstName || n.noticeBy?.lastName
-                        ? `${n.noticeBy?.firstName ?? ''} ${n.noticeBy?.lastName ?? ''}`.trim()
-                        : n.noticeBy?.name}
-                    </TableCell>
-                    <TableCell>
-                      {n.department
-                        ?.map((d: any) => d.departmentName)
-                        .join(', ') || '-'}
-                    </TableCell>
-                    <TableCell>
-                      {n.designation?.map((d: any) => d.title).join(', ') ||
-                        '-'}
-                    </TableCell>
-                    <TableCell>
-                      {n.users
-                        ?.map((u: any) => `${u.firstName} ${u.lastName}`)
-                        .join(', ') || '-'}
-                    </TableCell>
-                    <TableCell>
-                      {n.documents && n.documents.length > 0 ? (
-                        n.documents.length === 1 ? (
-                          <Button
-                            size={'sm'}
-                            onClick={() => handleViewDocument(n.documents[0])}
-                          >
-                            Document
-                          </Button>
-                        ) : (
-                          <div className="flex flex-wrap gap-2">
-                            {n.documents.map((docUrl: string, idx: number) => (
-                              <Button
-                                size={'sm'}
-                                key={idx}
-                                onClick={() => handleViewDocument(docUrl)}
-                              >
-                                Document {idx + 1}
-                              </Button>
-                            ))}
-                          </div>
-                        )
-                      ) : (
-                        '-'
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Button
-                        variant="ghost"
-                        className="border-none bg-theme text-white hover:bg-theme/90"
-                        size="icon"
-                        onClick={() => handleEdit(n)}
-                      >
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={notice}
+              serverSort={serverSort}
+              meta={{ handleViewDocument, handleEdit }}
+              getRowId={(n) => n._id}
+            />
           )}
           {totalPages > 1 && (
             <DynamicPagination

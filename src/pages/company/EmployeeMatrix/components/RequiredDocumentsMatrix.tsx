@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Select from 'react-select';
 import type { StylesConfig } from 'react-select';
 import {
@@ -26,13 +26,9 @@ import {
   DialogFooter
 } from '@/components/ui/dialog';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
 import { useSelector } from 'react-redux';
@@ -157,6 +153,147 @@ const REQUIRED_DOCS_STATUSES = [
   { value: 'No Issue', label: 'No Issue' },
   { value: 'Missing Document', label: 'Missing Document' }
 ];
+
+interface TableMeta {
+  companyId: any;
+  openDocuments: (row: RequiredDocumentsMatrixRow) => void;
+}
+
+const columnHelper = createGridColumnHelper<
+  RequiredDocumentsMatrixRow,
+  TableMeta
+>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => `${row.employeeId?.firstName ?? ''} ${row.employeeId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex items-center space-x-3">
+        <div className="flex flex-col">
+          <div className="flex items-center gap-3">
+            <span className="cursor-pointer font-medium text-gray-900 transition-colors hover:text-theme hover:underline">
+              {row.employeeId.firstName} {row.employeeId.lastName}
+            </span>
+
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+            >
+              Update
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <span className="text-sm text-black">{row.employeeId.email}</span>
+          <span className="text-sm text-black">
+            {getDepartmentName(row) || '—'}{' '}
+          </span>
+          <span className="text-sm text-black">
+            {getDesignationName(row) || '—'}
+          </span>
+        </div>
+      </div>
+    ),
+    meta: {
+      cellProps: ({ row: { original: row }, table }) => {
+        const { companyId } = table.options.meta!;
+
+        return {
+          onClick: () =>
+            window.open(
+              `/company/${companyId}/employee/${row.employeeId._id}?activeTab=document`,
+              '_blank',
+              'noopener,noreferrer'
+            )
+        };
+      }
+    }
+  }),
+  columnHelper.accessor((row) => row.missingDocuments.length, {
+    id: 'missingDocuments',
+    header: 'Missing Documents',
+    cell: ({ row: { original: row } }) =>
+      row.missingDocuments.length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {row.missingDocuments.map((doc, idx) => (
+            <Badge
+              key={idx}
+              variant="outline"
+              className="border-red-200 bg-red-50 text-xs text-red-700"
+            >
+              {doc}
+            </Badge>
+          ))}
+        </div>
+      ) : (
+        <span className="text-xs text-gray-400">None</span>
+      ),
+    meta: {
+      cellProps: ({ row: { original: row }, table }) => {
+        const { openDocuments } = table.options.meta!;
+
+        return { onClick: () => openDocuments(row) };
+      }
+    }
+  })
+]);
+
+interface DetailTableMeta {
+  handleViewDocument: (url: string) => void;
+}
+
+const detailColumnHelper = createGridColumnHelper<
+  DocumentItem,
+  DetailTableMeta
+>();
+
+const detailColumns = detailColumnHelper.columns([
+  detailColumnHelper.accessor((doc) => doc.documentTitle, {
+    id: 'documentTitle',
+    header: 'Document Title',
+    meta: { cellClassName: 'font-medium text-gray-900' }
+  }),
+  detailColumnHelper.accessor((doc) => doc.note, {
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: doc } }) =>
+      doc.note || <span className="text-gray-300">—</span>,
+    meta: { cellClassName: 'text-sm text-black' }
+  }),
+  detailColumnHelper.accessor((doc) => doc.createdAt, {
+    id: 'uploadedAt',
+    header: 'Uploaded At',
+    cell: ({ row: { original: doc } }) => formatDate(doc.createdAt),
+    meta: { cellClassName: 'text-sm text-black' }
+  }),
+  detailColumnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: doc }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {doc.documentUrl &&
+            doc.documentUrl.length > 0 &&
+            doc.documentUrl.map((url, idx) => (
+              <Button
+                key={idx}
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => handleViewDocument(url)}
+              >
+                <Eye className="mr-1 h-3 w-3" />
+                {doc.documentUrl.length > 1 ? `Doc ${idx + 1}` : 'View'}
+              </Button>
+            ))}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export const RequiredDocumentsMatrix = ({
   moduleSelect
@@ -590,102 +727,13 @@ export const RequiredDocumentsMatrix = ({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee</TableHead>
-                    {/* <TableHead>Department</TableHead>
-                    <TableHead>Designation</TableHead> */}
-                    {/* <TableHead>Status</TableHead> */}
-                    <TableHead>Missing Documents</TableHead>
-                    {/* <TableHead className="text-right">Actions</TableHead> */}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row, idx) => (
-                    <TableRow
-                        key={`${row.employeeId._id}-${idx}`}
-                        className="cursor-pointer transition-colors hover:bg-gray-50"
-                      >
-                       <TableCell
-  onClick={() =>
-    window.open(
-      `/company/${companyId}/employee/${row.employeeId._id}?activeTab=document`,
-      '_blank',
-      'noopener,noreferrer'
-    )
-  }
->
-                          <div className="flex items-center space-x-3">
-                            <div className="flex flex-col">
-                              <div className="flex items-center gap-3">
-                                <span className="cursor-pointer font-medium text-gray-900 transition-colors hover:text-theme hover:underline">
-                                  {row.employeeId.firstName}{' '}
-                                  {row.employeeId.lastName}
-                                </span>
-
-                                <Button
-                                  size="sm"
-                                  className="h-8 gap-1.5 px-2.5 text-xs font-medium"
-                                >
-                                  Update
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                              <span className="text-sm text-black">
-                                {row.employeeId.email}
-                              </span>
-                              <span className="text-sm text-black">
-                                {getDepartmentName(row) || '—'}{' '}
-                              </span>
-                              <span className="text-sm text-black">
-                                {getDesignationName(row) || '—'}
-                              </span>
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        {/* <TableCell onClick={() => openDocuments(row)}>
-                          <div className="flex items-center gap-2">
-                            {getStatusBadge(row.status)}
-                          </div>
-                        </TableCell> */}
-                        <TableCell onClick={() => openDocuments(row)}>
-                          {row.missingDocuments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {row.missingDocuments.map((doc, idx) => (
-                                <Badge
-                                  key={idx}
-                                  variant="outline"
-                                  className="border-red-200 bg-red-50 text-xs text-red-700"
-                                >
-                                  {doc}
-                                </Badge>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-gray-400">
-                              None
-                            </span>
-                          )}
-                        </TableCell>
-                        {/* <TableCell className="text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="bg-theme hover:bg-theme/90 text-white"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openDocuments(row);
-                          }}
-                        >
-                          <FolderOpen className="h-4 w-4" />
-                        </Button>
-                      </TableCell> */}
-                      </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={rows}
+                meta={{ companyId, openDocuments }}
+                getRowId={(row, idx) => `${row.employeeId._id}-${idx}`}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+              />
             </div>
           )}
         </div>
@@ -779,51 +827,13 @@ export const RequiredDocumentsMatrix = ({
             </div>
           ) : (
             <div className="overflow-hidden rounded-md border border-gray-200">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Document Title</TableHead>
-                    <TableHead>Note</TableHead>
-                    <TableHead>Uploaded At</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {selectedEmployeeData?.documents.map((doc) => (
-                    <TableRow key={doc._id} className="hover:bg-gray-50">
-                      <TableCell className="font-medium text-gray-900">
-                        {doc.documentTitle}
-                      </TableCell>
-                      <TableCell className="text-sm text-black">
-                        {doc.note || <span className="text-gray-300">—</span>}
-                      </TableCell>
-                      <TableCell className="text-sm text-black">
-                        {formatDate(doc.createdAt)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-1">
-                          {doc.documentUrl &&
-                            doc.documentUrl.length > 0 &&
-                            doc.documentUrl.map((url, idx) => (
-                              <Button
-                                key={idx}
-                                size="sm"
-                                variant="outline"
-                                className="h-8 text-xs"
-                                onClick={() => handleViewDocument(url)}
-                              >
-                                <Eye className="mr-1 h-3 w-3" />
-                                {doc.documentUrl.length > 1
-                                  ? `Doc ${idx + 1}`
-                                  : 'View'}
-                              </Button>
-                            ))}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={detailColumns}
+                data={selectedEmployeeData?.documents}
+                meta={{ handleViewDocument }}
+                getRowId={(doc) => doc._id}
+                rowClassName="hover:bg-gray-50"
+              />
             </div>
           )}
 

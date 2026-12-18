@@ -31,13 +31,10 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import { DynamicPagination } from '@/components/shared/DynamicPagination';
@@ -71,6 +68,99 @@ const getFileNameFromUrl = (url: string) => {
   }
 };
 
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  handleOpenEdit: (record: TSickNote) => void;
+}
+
+const columnHelper = createGridColumnHelper<TSickNote, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((noteRecord) => noteRecord.note, {
+    id: 'sicknessNote',
+    header: 'Sickness Note',
+    cell: ({ row: { original: noteRecord } }) => (
+      <span
+        className="line-clamp-2 font-medium text-gray-900"
+        title={noteRecord.note}
+      >
+        {noteRecord.note}
+      </span>
+    ),
+    meta: { sortKey: 'note', headerClassName: 'w-[30%] font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((noteRecord) => noteRecord.startDate, {
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: noteRecord } }) => (
+      <div className="flex flex-col text-sm text-gray-800">
+        {moment(noteRecord.startDate).format('DD MMM, YYYY')}
+      </div>
+    ),
+    meta: { sortKey: 'startDate', headerClassName: 'w-[20%] font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((noteRecord) => noteRecord.endDate, {
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: noteRecord } }) => (
+      <div className="flex flex-col text-sm text-gray-800">
+        {moment(noteRecord.endDate).format('DD MMM, YYYY')}
+      </div>
+    ),
+    meta: { sortKey: 'endDate', headerClassName: 'w-[20%] font-semibold text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'attachments',
+    header: 'Attachments',
+    cell: ({ row: { original: noteRecord }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return noteRecord.documents && noteRecord.documents.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {noteRecord.documents.map((docUrl, index) => (
+            <button
+              key={index}
+              type="button"
+              onClick={() => handleViewDocument(docUrl)}
+              className="inline-flex max-w-[150px] items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 text-left"
+              title={getFileNameFromUrl(docUrl)}
+            >
+              <FileText className="h-3 w-3 shrink-0" />
+              <span className="truncate">{getFileNameFromUrl(docUrl)}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span className="text-sm text-gray-400">—</span>
+      );
+    },
+    meta: { headerClassName: 'w-[20%] font-semibold text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: noteRecord }, table }) => {
+      const { handleOpenEdit } = table.options.meta!;
+
+      return (
+        <div className="flex justify-end gap-2">
+          <Button
+            size="icon"
+            onClick={() => handleOpenEdit(noteRecord)}
+            title="Edit Note"
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right'
+    }
+  })
+]);
+
 export default function SickNoteTab() {
   const { id, eid } = useParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -99,6 +189,12 @@ export default function SickNoteTab() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   // --- Data Fetching ---
   const fetchSickNotes = async (page: number, entriesPerPage: number) => {
@@ -109,6 +205,7 @@ export default function SickNoteTab() {
         params: {
           page,
           limit: entriesPerPage,
+          sort,
           companyId: id
         }
       });
@@ -123,7 +220,7 @@ export default function SickNoteTab() {
 
   useEffect(() => {
     fetchSickNotes(currentPage, entriesPerPage);
-  }, [eid, currentPage, entriesPerPage]);
+  }, [eid, currentPage, entriesPerPage, sort]);
 
   // --- Handlers ---
   const handleOpenCreate = () => {
@@ -553,86 +650,15 @@ export default function SickNoteTab() {
             </p>
           </div>
         ) : (
-          <Table>
-            <TableHeader className="bg-gray-50">
-              <TableRow>
-                <TableHead className="w-[30%] font-semibold text-gray-900">
-                  Sickness Note
-                </TableHead>
-                <TableHead className="w-[20%] font-semibold text-gray-900">
-                  Start Date
-                </TableHead>
-                <TableHead className="w-[20%] font-semibold text-gray-900">
-                  End Date
-                </TableHead>
-                <TableHead className="w-[20%] font-semibold text-gray-900">
-                  Attachments
-                </TableHead>
-
-                <TableHead className="text-right font-semibold text-gray-900">
-                  Actions
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sickNotes.map((noteRecord) => (
-                <TableRow key={noteRecord._id} className="hover:bg-gray-50">
-                  <TableCell>
-                    <span
-                      className="line-clamp-2 font-medium text-gray-900"
-                      title={noteRecord.note}
-                    >
-                      {noteRecord.note}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col text-sm text-gray-800">
-                      {moment(noteRecord.startDate).format('DD MMM, YYYY')}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col text-sm text-gray-800">
-                      {moment(noteRecord.endDate).format('DD MMM, YYYY')}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {noteRecord.documents && noteRecord.documents.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {noteRecord.documents.map((docUrl, index) => (
-                          <button
-                            key={index}
-                            type="button"
-                            onClick={() => handleViewDocument(docUrl)}
-                            className="inline-flex max-w-[150px] items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 text-left"
-                            title={getFileNameFromUrl(docUrl)}
-                          >
-                            <FileText className="h-3 w-3 shrink-0" />
-                            <span className="truncate">
-                              {getFileNameFromUrl(docUrl)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-sm text-gray-400">—</span>
-                    )}
-                  </TableCell>
-
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        size="icon"
-                        onClick={() => handleOpenEdit(noteRecord)}
-                        title="Edit Note"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={sickNotes}
+            serverSort={serverSort}
+            meta={{ handleViewDocument, handleOpenEdit }}
+            getRowId={(noteRecord) => noteRecord._id}
+            rowClassName="hover:bg-gray-50"
+            headerClassName="bg-gray-50"
+          />
         )}
 
         {totalPages > 1 && (

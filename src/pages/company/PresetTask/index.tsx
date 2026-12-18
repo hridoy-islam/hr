@@ -8,13 +8,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -34,6 +31,63 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useParams, useNavigate } from 'react-router-dom';
 
+interface TableMeta {
+  handleEdit: (task: any) => void;
+  handleDelete: (taskId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((task) => task.title, {
+    id: 'taskTitle',
+    header: 'Task Title',
+    meta: { sortKey: 'title', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: task }, table }) => {
+      const { handleEdit, handleDelete } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button size="icon" onClick={() => handleEdit(task)}>
+            <Pen className="h-4 w-4" />
+          </Button>
+
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" size="icon">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action cannot be undone. This will permanently delete
+                  this preset task and remove its data from our servers.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-red-500 text-white hover:bg-red-600"
+                  onClick={() => handleDelete(task._id)}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function PresetTask() {
   const [presetTasks, setPresetTasks] = useState<any[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -44,6 +98,12 @@ export default function PresetTask() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 
   const { id } = useParams();
@@ -56,6 +116,7 @@ export default function PresetTask() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -143,8 +204,8 @@ variant:'destructive'      });
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -207,59 +268,13 @@ variant:'destructive'      });
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Task Title</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {presetTasks.map((task) => (
-                <TableRow key={task._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {task.title}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button size="icon" onClick={() => handleEdit(task)}>
-                        <Pen className="h-4 w-4" />
-                      </Button>
-
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="destructive" size="icon">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>
-                              Are you absolutely sure?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This action cannot be undone. This will
-                              permanently delete this preset task and remove
-                              its data from our servers.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-red-500 text-white hover:bg-red-600"
-                              onClick={() => handleDelete(task._id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={presetTasks}
+            serverSort={serverSort}
+            meta={{ handleEdit, handleDelete }}
+            getRowId={(task) => task._id}
+          />
         )}
 
         {totalPages > 1 && (

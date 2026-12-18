@@ -9,13 +9,11 @@ import { useParams } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { useSelector } from 'react-redux';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -50,6 +48,91 @@ interface UploadedFile {
   name: string;
   url: string;
 }
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  openEditLogModal: (entry: HistoryEntry) => void;
+}
+
+const columnHelper = createGridColumnHelper<HistoryEntry, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((entry) => entry.title, {
+    id: 'activity',
+    header: 'Activity',
+    cell: ({ row: { original: entry } }) => entry.title || 'Update',
+    meta: { cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((entry) => new Date(entry.date), {
+    id: 'date',
+    header: 'Updated By',
+    cell: ({ row: { original: entry } }) => (
+      <div className="flex ">
+        <div className="flex flex-col">
+          <span className="font-medium">
+            {entry.updatedBy && typeof entry.updatedBy === 'object'
+              ? entry.updatedBy.name ||
+                `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
+              : 'System'}
+          </span>
+          <span className="text-xs ">
+            {moment(entry.date).format('DD MMM YYYY')}
+          </span>
+        </div>
+      </div>
+    )
+  }),
+  columnHelper.display({
+    id: 'actionsDocumentS',
+    header: 'Actions / Document(s)',
+    cell: ({ row: { original: entry }, table }) => {
+      const { handleViewDocument, openEditLogModal } = table.options.meta!;
+
+      return (
+        <div className="flex items-center justify-end gap-2">
+          {/* Edit Action Button */}
+
+          <div className="flex flex-col items-end gap-1">
+            {/* Handle array formats */}
+            {Array.isArray(entry.document) && entry.document.length > 0 ? (
+              entry.document.map((docUrl, idx) => (
+                <Button
+                  key={idx}
+                  size="sm"
+                  className="h-8"
+                  onClick={() => handleViewDocument(docUrl)}
+                >
+                  <Eye className="mr-2 h-4 w-4" />
+                  Document {entry.document!.length > 1 ? idx + 1 : ''}
+                </Button>
+              ))
+            ) : /* Handle legacy string format fallback */
+            entry.document && typeof entry.document === 'string' ? (
+              <Button
+                size="sm"
+                className="h-8"
+                onClick={() => handleViewDocument(entry.document as string)}
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                Document
+              </Button>
+            ) : (
+              <span className="text-gray-300">-</span>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => openEditLogModal(entry)}
+          >
+            <Pen className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 function ImmigrationTab() {
   const { id, eid } = useParams();
@@ -610,103 +693,21 @@ nextCheckDate: new Date(
             </h2>
 
             <div className="overflow-hidden rounded-md border border-gray-100">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Activity</TableHead>
-                    <TableHead>Updated By</TableHead>
-                    <TableHead className="text-right">Actions / Document(s)</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={3}
-                        className="py-8 text-center italic text-gray-500"
-                      >
-                        No history records found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    history
-                      .slice()
-                      .sort(
-                        (a, b) =>
-                          new Date(b.date).getTime() -
-                          new Date(a.date).getTime()
-                      )
-                      .map((entry) => (
-                        <TableRow key={entry._id} className="hover:bg-gray-50">
-                          <TableCell className="font-medium text-gray-900">
-                            {entry.title || 'Update'}
-                          </TableCell>
-
-                          <TableCell className="">
-                            <div className='flex '>
-                              <div className="flex flex-col">
-                                <span className="font-medium">
-                                  {entry.updatedBy &&
-                                  typeof entry.updatedBy === 'object'
-                                    ? entry.updatedBy.name ||
-                                      `${entry.updatedBy.firstName ?? ''} ${entry.updatedBy.lastName ?? ''}`.trim()
-                                    : 'System'}
-                                </span>
-                                <span className="text-xs ">
-                                  {moment(entry.date).format('DD MMM YYYY')}
-                                </span>
-                              </div>
-                            </div>
-                          </TableCell>
-
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              {/* Edit Action Button */}
-                            
-                              <div className="flex flex-col items-end gap-1">
-                              {/* Handle array formats */}
-                              {Array.isArray(entry.document) && entry.document.length > 0 ? (
-                                entry.document.map((docUrl, idx) => (
-                                  <Button
-                                    key={idx}
-                                    size="sm"
-                                    className="h-8"
-                                    onClick={() => handleViewDocument(docUrl)}
-                                  >
-                                    <Eye className="mr-2 h-4 w-4" />
-                                    Document {entry.document!.length > 1 ? idx + 1 : ''}
-                                  </Button>
-                                ))
-                              ) 
-                              /* Handle legacy string format fallback */
-                              : entry.document && typeof entry.document === 'string' ? (
-                                <Button
-                                  size="sm"
-                                  className="h-8"
-                                  onClick={() => handleViewDocument(entry.document as string)}
-                                >
-                                  <Eye className="mr-2 h-4 w-4" />
-                                  Document 
-                                </Button>
-                              ) : (
-                                <span className="text-gray-300">-</span>
-                              )}
-                              </div>
-                                <Button
-                                variant="outline"
-                                size="icon"
-                                onClick={() => openEditLogModal(entry)}
-                              >
-                                <Pen className="h-4 w-4" />
-                              </Button>
-
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={history}
+                meta={{ handleViewDocument, openEditLogModal }}
+                initialSorting={NEWEST_FIRST}
+                getRowId={(entry) => entry._id}
+                rowClassName="hover:bg-gray-50"
+                placeholder={
+                  history.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center italic text-gray-500">
+                      No history records found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           </div>
         </div>

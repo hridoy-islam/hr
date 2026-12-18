@@ -9,6 +9,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+const PAGE_SIZES = [10, 20, 30, 50, 100, 200, 300, 400, 500, 1000]
+
 interface DynamicPaginationProps {
   pageSize: number
   setPageSize: (size: number) => void
@@ -30,7 +32,11 @@ export function DynamicPagination({
         <p className="text-sm font-medium">Rows per page</p>
         <Select
           value={pageSize ? pageSize.toString() : ""}
-          onValueChange={(value) => setPageSize(Number(value))}
+          onValueChange={(value) => {
+            setPageSize(Number(value))
+            // The current page may not exist with the new size
+            onPageChange(1)
+          }}
         >
           <SelectTrigger className="h-8 w-[70px]">
             {pageSize ? (
@@ -40,7 +46,7 @@ export function DynamicPagination({
             )}
           </SelectTrigger>
           <SelectContent side="top">
-            {[100, 200, 300, 400, 500, 1000].map((size) => (
+            {PAGE_SIZES.map((size) => (
               <SelectItem key={size} value={size.toString()}>
                 {size}
               </SelectItem>

@@ -9,13 +9,9 @@ import { useToast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import {
   AlertCircle,
   Loader2,
@@ -80,6 +76,367 @@ const formatDate = (dateObj: Date) => {
   return `${year}-${month}-${day}`;
 };
 
+const displayDate = (d: string) => (d ? moment(d).format('DD-MM-YYYY') : '--');
+
+const displayTime = (t: string) => {
+  if (!t || t === '--') return '--';
+  if (t.includes('T')) return moment(t).format('HH:mm');
+  if (t.length >= 5) return t.substring(0, 5);
+  return t;
+};
+
+const calculateDuration = (
+  startDate: string,
+  startTime: string,
+  endDate: string,
+  endTime: string
+) => {
+  if (!startDate || !startTime || !endDate || !endTime) {
+    return { minutes: 0, display: '--:--' };
+  }
+  const start = moment(`${startDate} ${startTime}`, 'YYYY-MM-DD HH:mm');
+  const end = moment(`${endDate} ${endTime}`, 'YYYY-MM-DD HH:mm');
+  const diffMins = end.diff(start, 'minutes');
+
+  if (isNaN(diffMins)) return { minutes: 0, display: '--:--' };
+
+  const hrs = Math.floor(Math.abs(diffMins) / 60);
+  const mins = Math.abs(diffMins) % 60;
+  const sign = diffMins < 0 ? '-' : '';
+
+  return {
+    minutes: diffMins,
+    display: `${sign}${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`
+  };
+};
+
+interface TableMeta {
+  selectedEmployee: EmployeeOption | null;
+  editForm: EditFormState;
+  handleFormChange: (field: keyof EditFormState, value: string) => void;
+  datePickerClass: string;
+  editingRotaId: string | null;
+  handleTimeBlur: (field: keyof EditFormState, value: string) => void;
+  handleCancelEdit: () => void;
+  handleUpdateRota: (rotaId: string) => Promise<void>;
+  handleReconcileClick: (rota: RotaData) => void;
+  submittingRotaId: string | null;
+  handleSubmit: (rotaId: string) => Promise<void>;
+  originalEditForm: EditFormState | null;
+}
+
+const columnHelper = createGridColumnHelper<RotaData, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((rota) => rota.shiftName, {
+    id: 'shiftInfo',
+    header: 'Shift Info',
+    cell: ({ row: { original: rota } }) => {
+      const shiftName = rota.shiftName || '';
+      return (
+        <div className="flex flex-col whitespace-nowrap">
+          <span className="text-sm font-bold text-gray-900">
+            {shiftName ? shiftName : '-'}
+          </span>
+          <span className="mt-0.5 text-xs font-semibold tracking-wide text-gray-800">
+            {displayTime(rota.startTime)} - {displayTime(rota.endTime)}
+          </span>
+        </div>
+      );
+    },
+    meta: { cellClassName: 'text-sm font-medium' }
+  }),
+  columnHelper.accessor((rota) => typeof rota.employeeId === 'object' ? `${rota.employeeId?.firstName ?? ''} ${rota.employeeId?.lastName ?? ''}`.trim() : undefined, {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: rota }, table }) => {
+      const { selectedEmployee } = table.options.meta!;
+      const employeeObj =
+        typeof rota.employeeId === 'object'
+          ? rota.employeeId
+          : selectedEmployee?.employeeData;
+      const fullName = employeeObj
+        ? `${employeeObj.firstName || ''} ${employeeObj.lastName || employeeObj.name || ''}`.trim()
+        : 'Unknown';
+      const email = employeeObj?.email || '--';
+      return (
+        <div className="flex flex-col">
+          <span className="text-sm font-medium text-gray-900">{fullName}</span>
+          <span className="text-xs text-gray-500">{email}</span>
+        </div>
+      );
+    }
+  }),
+  columnHelper.accessor((rota) => rota.departmentId?.departmentName, {
+    id: 'department',
+    header: 'Department',
+    cell: ({ row: { original: rota } }) => {
+      const departmentName = rota.departmentId?.departmentName || '--';
+      return departmentName;
+    },
+    meta: { cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((rota) => rota.startDate, {
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: rota }, table }) => {
+      const { editForm, handleFormChange, datePickerClass, editingRotaId } =
+        table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      return isEditing ? (
+        <div className="relative w-[115px]">
+          <DatePicker
+            selected={
+              editForm.startDate ? moment(editForm.startDate).toDate() : null
+            }
+            onChange={(date: Date | null) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              handleFormChange('startDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="Start Date"
+            portalId="root"
+          />
+        </div>
+      ) : (
+        displayDate(rota.startDate)
+      );
+    },
+    meta: { headerClassName: 'w-[12%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((rota) => rota.startTime, {
+    id: 'startTime',
+    header: 'Start Time',
+    cell: ({ row: { original: rota }, table }) => {
+      const { editForm, handleFormChange, handleTimeBlur, editingRotaId } =
+        table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      return isEditing ? (
+        <Input
+          value={editForm.startTime}
+          onChange={(e) => handleFormChange('startTime', e.target.value)}
+          onBlur={(e) => handleTimeBlur('startTime', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-sm"
+          maxLength={5}
+        />
+      ) : (
+        displayTime(rota.startTime)
+      );
+    },
+    meta: { headerClassName: 'w-[10%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.accessor((rota) => rota.endDate || rota.startDate, {
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: rota }, table }) => {
+      const { editForm, handleFormChange, datePickerClass, editingRotaId } =
+        table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      return isEditing ? (
+        <div className="relative w-[115px]">
+          <DatePicker
+            selected={
+              editForm.endDate ? moment(editForm.endDate).toDate() : null
+            }
+            onChange={(date: Date | null) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              handleFormChange('endDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="End Date"
+            portalId="root"
+            // minDate={
+            //   editForm.startDate
+            //     ? moment(editForm.startDate).toDate()
+            //     : null
+            // }
+          />
+        </div>
+      ) : (
+        displayDate(rota.endDate || rota.startDate)
+      );
+    },
+    meta: { headerClassName: 'w-[12%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((rota) => rota.endTime, {
+    id: 'endTime',
+    header: 'End Time',
+    cell: ({ row: { original: rota }, table }) => {
+      const { editForm, handleFormChange, handleTimeBlur, editingRotaId } =
+        table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      return isEditing ? (
+        <Input
+          value={editForm.endTime}
+          onChange={(e) => handleFormChange('endTime', e.target.value)}
+          onBlur={(e) => handleTimeBlur('endTime', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-sm"
+          maxLength={5}
+        />
+      ) : (
+        displayTime(rota.endTime)
+      );
+    },
+    meta: { headerClassName: 'w-[10%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.accessor((rota) => calculateDuration(rota.startDate, rota.startTime, rota.endDate || rota.startDate, rota.endTime).minutes, {
+    id: 'duration',
+    header: 'Duration',
+    cell: ({ row: { original: rota }, table }) => {
+      const { editingRotaId, editForm } =
+        table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      let dCalc;
+      if (isEditing) {
+        dCalc = calculateDuration(
+          editForm.startDate,
+          editForm.startTime,
+          editForm.endDate,
+          editForm.endTime
+        );
+      } else {
+        dCalc = calculateDuration(
+          rota.startDate,
+          rota.startTime,
+          rota.endDate || rota.startDate,
+          rota.endTime
+        );
+      }
+      if (dCalc && dCalc.minutes < 1) dCalc.display = '00:00';
+      const isDurationValid = isEditing ? dCalc.minutes > 0 : true;
+      return (
+        <div
+          className={`flex items-center gap-1 font-mono text-sm ${
+            !isDurationValid && isEditing
+              ? 'font-bold text-red-500'
+              : 'text-gray-900'
+          }`}
+        >
+          {dCalc.display}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'w-[10%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: rota }, table }) => {
+      const { handleCancelEdit, handleUpdateRota, handleReconcileClick, submittingRotaId, editingRotaId, handleSubmit, originalEditForm, editForm, selectedEmployee } = table.options.meta!;
+      const isEditing = editingRotaId === rota._id;
+      const isSubmittingThis = submittingRotaId === rota._id;
+      const employeeObj =
+        typeof rota.employeeId === 'object'
+          ? rota.employeeId
+          : selectedEmployee?.employeeData;
+      const fullName = employeeObj
+        ? `${employeeObj.firstName || ''} ${employeeObj.lastName || employeeObj.name || ''}`.trim()
+        : 'Unknown';
+      let dCalc;
+      if (isEditing) {
+        dCalc = calculateDuration(
+          editForm.startDate,
+          editForm.startTime,
+          editForm.endDate,
+          editForm.endTime
+        );
+      } else {
+        dCalc = calculateDuration(
+          rota.startDate,
+          rota.startTime,
+          rota.endDate || rota.startDate,
+          rota.endTime
+        );
+      }
+      if (dCalc && dCalc.minutes < 1) dCalc.display = '00:00';
+      const isDurationValid = isEditing ? dCalc.minutes > 0 : true;
+      const hasChanges =
+        isEditing && originalEditForm
+          ? editForm.startDate !== originalEditForm.startDate ||
+            editForm.endDate !== originalEditForm.endDate ||
+            editForm.startTime !== originalEditForm.startTime ||
+            editForm.endTime !== originalEditForm.endTime
+          : false;
+      return (
+        <div className="flex items-center justify-start gap-2">
+          {isEditing ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleCancelEdit}
+                disabled={isSubmittingThis}
+                className="h-8 px-3"
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleUpdateRota(rota._id)}
+                disabled={isSubmittingThis || !isDurationValid || !hasChanges}
+                className="h-8 bg-theme px-4 text-white hover:bg-theme/90"
+              >
+                {isSubmittingThis && (
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                )}
+                Update
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                className="h-8 bg-black  text-white hover:bg-gray-800"
+                onClick={() => handleReconcileClick(rota)}
+                disabled={submittingRotaId !== null}
+              >
+                Reconcile
+              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    size="sm"
+                    className="h-8 bg-theme px-4 text-white hover:bg-theme/90"
+                    disabled={
+                      submittingRotaId !== null || editingRotaId === rota._id
+                    }
+                  >
+                    {isSubmittingThis && (
+                      <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                    )}
+                    Mark as Attendance
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Mark as Attendance</AlertDialogTitle>
+                    <AlertDialogDescription className="text-black">
+                      Are you sure you want to mark this shift as attendance for{' '}
+                      <strong>{fullName}</strong>? This action is irreversible
+                      and cannot be undone.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => handleSubmit(rota._id)}>
+                      Yes, Mark as Attendance
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function MissingAttendancePage() {
   const { id: companyId } = useParams();
@@ -124,31 +481,6 @@ export default function MissingAttendancePage() {
     'w-full border border-gray-300 rounded-md px-3 h-8 text-sm outline-none focus:border-blue-500 transition-colors';
 
   // ─── Helper Functions ────────────────────────────────────────────────────────
-  const calculateDuration = (
-    startDate: string,
-    startTime: string,
-    endDate: string,
-    endTime: string
-  ) => {
-    if (!startDate || !startTime || !endDate || !endTime) {
-      return { minutes: 0, display: '--:--' };
-    }
-    const start = moment(`${startDate} ${startTime}`, 'YYYY-MM-DD HH:mm');
-    const end = moment(`${endDate} ${endTime}`, 'YYYY-MM-DD HH:mm');
-    const diffMins = end.diff(start, 'minutes');
-
-    if (isNaN(diffMins)) return { minutes: 0, display: '--:--' };
-
-    const hrs = Math.floor(Math.abs(diffMins) / 60);
-    const mins = Math.abs(diffMins) % 60;
-    const sign = diffMins < 0 ? '-' : '';
-
-    return {
-      minutes: diffMins,
-      display: `${sign}${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`
-    };
-  };
-
   // ─── Fetch Employees for Dropdown ───────────────────────────────────────────
   useEffect(() => {
     const fetchEmployees = async () => {
@@ -535,305 +867,12 @@ Selecting "Mark as Attendance" will convert the absent record into an approved a
           </div>
         ) : (
           <div className=" bg-white">
-            <Table>
-              <TableHeader>
-                <TableRow className="">
-                  <TableHead>Shift Info</TableHead>
-                  <TableHead>Employee</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead className="w-[12%]">Start Date</TableHead>
-                  <TableHead className="w-[10%]">Start Time</TableHead>
-                  <TableHead className="w-[12%]">End Date</TableHead>
-                  <TableHead className="w-[10%]">End Time</TableHead>
-                  <TableHead className="w-[10%]">Duration</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rotas.map((rota) => {
-                  const isEditing = editingRotaId === rota._id;
-                  const isSubmittingThis = submittingRotaId === rota._id;
-
-                  // Extract employee data dynamically whether populated or selected directly
-                  const employeeObj =
-                    typeof rota.employeeId === 'object'
-                      ? rota.employeeId
-                      : selectedEmployee?.employeeData;
-                  const shiftName = rota.shiftName || '';
-                  const departmentName =
-                    rota.departmentId?.departmentName || '--';
-                  const fullName = employeeObj
-                    ? `${employeeObj.firstName || ''} ${employeeObj.lastName || employeeObj.name || ''}`.trim()
-                    : 'Unknown';
-                  const email = employeeObj?.email || '--';
-
-                  const displayDate = (d: string) =>
-                    d ? moment(d).format('DD-MM-YYYY') : '--';
-                  const displayTime = (t: string) => {
-                    if (!t || t === '--') return '--';
-                    if (t.includes('T')) return moment(t).format('HH:mm');
-                    if (t.length >= 5) return t.substring(0, 5);
-                    return t;
-                  };
-
-                  let dCalc;
-                  if (isEditing) {
-                    dCalc = calculateDuration(
-                      editForm.startDate,
-                      editForm.startTime,
-                      editForm.endDate,
-                      editForm.endTime
-                    );
-                  } else {
-                    dCalc = calculateDuration(
-                      rota.startDate,
-                      rota.startTime,
-                      rota.endDate || rota.startDate,
-                      rota.endTime
-                    );
-                  }
-
-                  if (dCalc && dCalc.minutes < 1) dCalc.display = '00:00';
-                  const isDurationValid = isEditing ? dCalc.minutes > 0 : true;
-
-                  // Whether the reconcile form differs from what it started with
-                  const hasChanges =
-                    isEditing && originalEditForm
-                      ? editForm.startDate !== originalEditForm.startDate ||
-                        editForm.endDate !== originalEditForm.endDate ||
-                        editForm.startTime !== originalEditForm.startTime ||
-                        editForm.endTime !== originalEditForm.endTime
-                      : false;
-
-                  return (
-                    <TableRow key={rota._id}>
-                      {/* Shift Info */}
-                      <TableCell className="text-sm font-medium">
-                        <div className="flex flex-col whitespace-nowrap">
-                          <span className="text-sm font-bold text-gray-900">
-                            {shiftName ? shiftName : '-'}
-                          </span>
-                          <span className="mt-0.5 text-xs font-semibold tracking-wide text-gray-800">
-                            {displayTime(rota.startTime)} -{' '}
-                            {displayTime(rota.endTime)}
-                          </span>
-                        </div>
-                      </TableCell>
-
-                      {/* Employee Info */}
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-gray-900">
-                            {fullName}
-                          </span>
-                          <span className="text-xs text-gray-500">{email}</span>
-                        </div>
-                      </TableCell>
-
-                      <TableCell className="text-sm">
-                        {departmentName}
-                      </TableCell>
-
-                      {/* Attendance Start Date */}
-                      <TableCell className="text-sm">
-                        {isEditing ? (
-                          <div className="relative w-[115px]">
-                            <DatePicker
-                              selected={
-                                editForm.startDate
-                                  ? moment(editForm.startDate).toDate()
-                                  : null
-                              }
-                              onChange={(date: Date | null) => {
-                                const val = date
-                                  ? moment(date).format('YYYY-MM-DD')
-                                  : '';
-                                handleFormChange('startDate', val);
-                              }}
-                              dateFormat="dd-MM-yyyy"
-                              className={datePickerClass}
-                              placeholderText="Start Date"
-                              portalId="root"
-                            />
-                          </div>
-                        ) : (
-                          displayDate(rota.startDate)
-                        )}
-                      </TableCell>
-
-                      {/* Attendance Start Time */}
-                      <TableCell className="font-mono text-sm">
-                        {isEditing ? (
-                          <Input
-                            value={editForm.startTime}
-                            onChange={(e) =>
-                              handleFormChange('startTime', e.target.value)
-                            }
-                            onBlur={(e) =>
-                              handleTimeBlur('startTime', e.target.value)
-                            }
-                            placeholder="HH:mm"
-                            className="h-8 w-20 font-mono text-sm"
-                            maxLength={5}
-                          />
-                        ) : (
-                          displayTime(rota.startTime)
-                        )}
-                      </TableCell>
-
-                      {/* Attendance End Date */}
-                      <TableCell className="text-sm">
-                        {isEditing ? (
-                          <div className="relative w-[115px]">
-                            <DatePicker
-                              selected={
-                                editForm.endDate
-                                  ? moment(editForm.endDate).toDate()
-                                  : null
-                              }
-                              onChange={(date: Date | null) => {
-                                const val = date
-                                  ? moment(date).format('YYYY-MM-DD')
-                                  : '';
-                                handleFormChange('endDate', val);
-                              }}
-                              dateFormat="dd-MM-yyyy"
-                              className={datePickerClass}
-                              placeholderText="End Date"
-                              portalId="root"
-                              // minDate={
-                              //   editForm.startDate
-                              //     ? moment(editForm.startDate).toDate()
-                              //     : null
-                              // }
-                            />
-                          </div>
-                        ) : (
-                          displayDate(rota.endDate || rota.startDate)
-                        )}
-                      </TableCell>
-
-                      {/* Attendance End Time */}
-                      <TableCell className="font-mono text-sm">
-                        {isEditing ? (
-                          <Input
-                            value={editForm.endTime}
-                            onChange={(e) =>
-                              handleFormChange('endTime', e.target.value)
-                            }
-                            onBlur={(e) =>
-                              handleTimeBlur('endTime', e.target.value)
-                            }
-                            placeholder="HH:mm"
-                            className="h-8 w-20 font-mono text-sm"
-                            maxLength={5}
-                          />
-                        ) : (
-                          displayTime(rota.endTime)
-                        )}
-                      </TableCell>
-
-                      {/* Attendance Duration */}
-                      <TableCell className="text-sm">
-                        <div
-                          className={`flex items-center gap-1 font-mono text-sm ${
-                            !isDurationValid && isEditing
-                              ? 'font-bold text-red-500'
-                              : 'text-gray-900'
-                          }`}
-                        >
-                          {dCalc.display}
-                        </div>
-                      </TableCell>
-
-                      {/* Action */}
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-start gap-2">
-                          {isEditing ? (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={handleCancelEdit}
-                                disabled={isSubmittingThis}
-                                className="h-8 px-3"
-                              >
-                                Cancel
-                              </Button>
-                              <Button
-                                size="sm"
-                                onClick={() => handleUpdateRota(rota._id)}
-                                disabled={
-                                  isSubmittingThis ||
-                                  !isDurationValid ||
-                                  !hasChanges
-                                }
-                                className="h-8 bg-theme px-4 text-white hover:bg-theme/90"
-                              >
-                                {isSubmittingThis && (
-                                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                                )}
-                                Update
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              <Button
-                                size="sm"
-                                className="h-8 bg-black  text-white hover:bg-gray-800"
-                                onClick={() => handleReconcileClick(rota)}
-                                disabled={submittingRotaId !== null}
-                              >
-                                Reconcile
-                              </Button>
-                              <AlertDialog>
-                                <AlertDialogTrigger asChild>
-                                  <Button
-                                    size="sm"
-                                    className="h-8 bg-theme px-4 text-white hover:bg-theme/90"
-                                    disabled={
-                                      submittingRotaId !== null ||
-                                      editingRotaId === rota._id
-                                    }
-                                  >
-                                    {isSubmittingThis && (
-                                      <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                                    )}
-                                    Mark as Attendance
-                                  </Button>
-                                </AlertDialogTrigger>
-                                <AlertDialogContent>
-                                  <AlertDialogHeader>
-                                    <AlertDialogTitle>
-                                      Mark as Attendance
-                                    </AlertDialogTitle>
-                                    <AlertDialogDescription className="text-black">
-  Are you sure you want to mark this shift as attendance for{" "}
-  <strong>{fullName}</strong>? This action is irreversible and
-  cannot be undone.
-</AlertDialogDescription>
-                                  </AlertDialogHeader>
-                                  <AlertDialogFooter>
-                                    <AlertDialogCancel>
-                                      Cancel
-                                    </AlertDialogCancel>
-                                    <AlertDialogAction
-                                      onClick={() => handleSubmit(rota._id)}
-                                    >
-                                      Yes, Mark as Attendance
-                                    </AlertDialogAction>
-                                  </AlertDialogFooter>
-                                </AlertDialogContent>
-                              </AlertDialog>
-                            </>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={rotas}
+              meta={{ selectedEmployee, editForm, handleFormChange, datePickerClass, editingRotaId, handleTimeBlur, handleCancelEdit, handleUpdateRota, handleReconcileClick, submittingRotaId, handleSubmit, originalEditForm }}
+              getRowId={(rota) => rota._id}
+            />
           </div>
         )}
       </div>

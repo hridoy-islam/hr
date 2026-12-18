@@ -18,13 +18,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort,
+  type ServerSort
+} from '@/components/shared/data-grid';
 import {
   Sheet,
   SheetContent,
@@ -130,6 +128,12 @@ const ServiceUserAttendancePage = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   // New Date Buttons State
@@ -167,6 +171,7 @@ const ServiceUserAttendancePage = () => {
         companyId: id,
         page,
         limit,
+        sort,
         userType: 'service_user',
         fromDate: from
           ? `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`
@@ -192,7 +197,7 @@ const ServiceUserAttendancePage = () => {
 
   useEffect(() => {
     fetchAttendance(currentPage, entriesPerPage);
-  }, [id, currentPage, entriesPerPage]);
+  }, [id, currentPage, entriesPerPage, sort]);
 
   const handleToday = () => {
     const today = new Date();
@@ -421,6 +426,7 @@ const ServiceUserAttendancePage = () => {
           <div className="rounded-md">
             <TableSection
               data={attendanceData}
+              serverSort={serverSort}
               loading={isLoading}
               entriesPerPage={entriesPerPage}
               setEntriesPerPage={setEntriesPerPage}
@@ -543,9 +549,288 @@ const ServiceUserAttendancePage = () => {
   );
 };
 
+const displayTime = (t: string) => {
+  if (!t || t === '--') return '--';
+  if (t.includes('T')) return moment(t).format('HH:mm');
+  if (t.length >= 5) return t.substring(0, 5);
+  return t;
+};
+
+const displayDate = (d: string) => (d ? moment(d).format('DD-MM-YYYY') : '--');
+
+interface TableMeta {
+  editForm: EditFormState;
+  onFormChange: (field: keyof EditFormState, value: string) => void;
+  datePickerClass: string;
+  editingRecordId: string | null;
+  onTimeBlur: (field: keyof EditFormState, value: string) => void;
+  onCancelEdit: () => void;
+  isUpdating: boolean;
+  onSaveEdit: () => void;
+  onViewHistory: (record: any) => void;
+  onEditClick: (rec: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((record) => record.serviceUserId?.name, {
+    id: 'serviceUserName',
+    meta: { sortKey: 'serviceUserId.name' },
+    header: 'Service User Name',
+    cell: ({ row: { original: record } }) => {
+      const serviceUserName = record.serviceUserId?.name || 'Unknown';
+      const room = record.serviceUserId?.room || '--';
+      return (
+        <>
+          <span className="text-sm font-bold p-1.5 text-theme mr-3">
+            {room}
+          </span>
+          <span className="text-sm font-medium">{serviceUserName}</span>
+        </>
+      );
+    }
+  }),
+  columnHelper.accessor((record) => record.clockInDate || record.date, {
+    id: 'logoutDate',
+    header: 'Logout Date',
+    cell: ({ row: { original: record }, table }) => {
+      const { editForm, onFormChange, datePickerClass, editingRecordId } =
+        table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rStartDate = record.clockInDate || record.date;
+      return isEditing ? (
+        <div className="relative">
+          <DatePicker
+            selected={
+              editForm.startDate ? moment(editForm.startDate).toDate() : null
+            }
+            onChange={(date: Date | null) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              onFormChange('startDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="Start Date"
+            portalId="root"
+          />
+        </div>
+      ) : (
+        displayDate(rStartDate)
+      );
+    },
+    meta: { sortKey: 'clockInDate', headerClassName: 'w-[10%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((record) => displayTime(record.clockIn), {
+    id: 'logoutTime',
+    header: 'Logout Time',
+    cell: ({ row: { original: record }, table }) => {
+      const { editForm, onFormChange, onTimeBlur, editingRecordId } =
+        table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rStartTime = record.clockIn || '--';
+      return isEditing ? (
+        <Input
+          value={editForm.startTime}
+          onChange={(e) => onFormChange('startTime', e.target.value)}
+          onBlur={(e) => onTimeBlur('startTime', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-xs"
+          maxLength={5}
+        />
+      ) : (
+        displayTime(rStartTime)
+      );
+    },
+    meta: { sortKey: 'startTime', headerClassName: 'w-[10%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.accessor((record) => record.clockOutDate || record.date, {
+    id: 'loginDate',
+    header: 'Login Date',
+    cell: ({ row: { original: record }, table }) => {
+      const { editForm, onFormChange, datePickerClass, editingRecordId } =
+        table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rEndDate = record.clockOutDate || record.date;
+      return isEditing ? (
+        <div className="relative">
+          <DatePicker
+            selected={
+              editForm.endDate ? moment(editForm.endDate).toDate() : null
+            }
+            onChange={(date: Date | null) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              onFormChange('endDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="End Date"
+            portalId="root"
+            // minDate={
+            //   editForm.startDate
+            //     ? moment(editForm.startDate).toDate()
+            //     : null
+            // }
+          />
+        </div>
+      ) : (
+        displayDate(rEndDate)
+      );
+    },
+    meta: { sortKey: 'clockOutDate', headerClassName: 'w-[10%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((record) => displayTime(record.clockOut), {
+    id: 'loginTime',
+    header: 'Login Time',
+    cell: ({ row: { original: record }, table }) => {
+      const { editForm, onFormChange, onTimeBlur, editingRecordId } =
+        table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rEndTime = record.clockOut || '--';
+      return isEditing ? (
+        <Input
+          value={editForm.endTime}
+          onChange={(e) => onFormChange('endTime', e.target.value)}
+          onBlur={(e) => onTimeBlur('endTime', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-xs"
+          maxLength={5}
+        />
+      ) : (
+        displayTime(rEndTime)
+      );
+    },
+    meta: { sortKey: 'endTime', headerClassName: 'w-[10%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.accessor((record) => calculateDuration(record.clockInDate || record.date, record.clockIn || '--', record.clockOutDate || record.date, record.clockOut || '--').minutes, {
+    id: 'duration',
+    header: 'Duration',
+    cell: ({ row: { original: record }, table }) => {
+      const { editingRecordId, editForm } = table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rStartDate = record.clockInDate || record.date;
+      const rEndDate = record.clockOutDate || record.date;
+      const rStartTime = record.clockIn || '--';
+      const rEndTime = record.clockOut || '--';
+      const dCalc = isEditing
+        ? calculateDuration(
+            editForm.startDate,
+            editForm.startTime,
+            editForm.endDate,
+            editForm.endTime
+          )
+        : calculateDuration(rStartDate, rStartTime, rEndDate, rEndTime);
+      if (dCalc && dCalc.minutes < 1) {
+        dCalc.display = '00:00';
+      }
+      const isDurationValid = dCalc.minutes > 0;
+      return (
+        <div
+          className={`flex items-center gap-1 font-mono text-sm ${
+            !isDurationValid && isEditing
+              ? 'font-bold text-red-500'
+              : 'text-black'
+          }`}
+        >
+          {dCalc.display}
+        </div>
+      );
+    },
+    meta: { sortKey: 'duration', headerClassName: 'w-[10%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: record }, table }) => {
+      const {
+        onCancelEdit,
+        isUpdating,
+        onSaveEdit,
+        onViewHistory,
+        onEditClick,
+        editingRecordId,
+        editForm
+      } = table.options.meta!;
+      const isEditing = editingRecordId === record._id;
+      const rStartDate = record.clockInDate || record.date;
+      const rEndDate = record.clockOutDate || record.date;
+      const rStartTime = record.clockIn || '--';
+      const rEndTime = record.clockOut || '--';
+      const dCalc = isEditing
+        ? calculateDuration(
+            editForm.startDate,
+            editForm.startTime,
+            editForm.endDate,
+            editForm.endTime
+          )
+        : calculateDuration(rStartDate, rStartTime, rEndDate, rEndTime);
+      if (dCalc && dCalc.minutes < 1) {
+        dCalc.display = '00:00';
+      }
+      const isDurationValid = dCalc.minutes > 0;
+      return (
+        <div className="flex items-center justify-end gap-2">
+          {isEditing ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onCancelEdit}
+                disabled={isUpdating}
+                className="h-8 px-2"
+              >
+                <XIcon className="mr-1 h-3 w-3" />
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={onSaveEdit}
+                disabled={isUpdating || !isDurationValid}
+                className="h-8 px-2"
+              >
+                {isUpdating ? (
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                ) : (
+                  <Check className="mr-1 h-3 w-3" />
+                )}
+                Save
+              </Button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              {/* Show History Button if History exists */}
+              {record.history && record.history.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => onViewHistory(record)}
+                  title="View History"
+                >
+                  <History className="h-4 w-4" />
+                </Button>
+              )}
+
+              {/* Reconcile Button */}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onEditClick(record)}
+                className="h-8 px-2"
+              >
+                Reconcile
+              </Button>
+            </div>
+          )}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 // Reusable Table Section
 const TableSection = ({
   data,
+  serverSort,
   loading,
   entriesPerPage,
   setEntriesPerPage,
@@ -563,6 +848,7 @@ const TableSection = ({
   onTimeBlur,
   onViewHistory
 }: {
+  serverSort: ServerSort;
   data: any[];
   loading: boolean;
   entriesPerPage: number;
@@ -609,229 +895,24 @@ const TableSection = ({
 
   return (
     <div className="space-y-2">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Service User Name</TableHead>
-            <TableHead className="w-[10%]">Logout Date</TableHead>
-            <TableHead className="w-[10%]">Logout Time</TableHead>
-            <TableHead className="w-[10%]">Login Date</TableHead>
-            <TableHead className="w-[10%]">Login Time</TableHead>
-            <TableHead className="w-[10%]">Duration</TableHead>
-            <TableHead className="text-right">Action</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {data.map((record: any) => {
-            const serviceUserName = record.serviceUserId?.name || 'Unknown';
-            const room = record.serviceUserId?.room || '--';
-
-            const isEditing = editingRecordId === record._id;
-
-            const rStartDate = record.clockInDate || record.date;
-            const rEndDate = record.clockOutDate || record.date;
-            const rStartTime = record.clockIn || '--';
-            const rEndTime = record.clockOut || '--';
-
-            const displayTime = (t: string) => {
-              if (!t || t === '--') return '--';
-              if (t.includes('T')) return moment(t).format('HH:mm');
-              if (t.length >= 5) return t.substring(0, 5);
-              return t;
-            };
-
-            const displayDate = (d: string) =>
-              d ? moment(d).format('DD-MM-YYYY') : '--';
-
-            const dCalc = isEditing
-              ? calculateDuration(
-                  editForm.startDate,
-                  editForm.startTime,
-                  editForm.endDate,
-                  editForm.endTime
-                )
-              : calculateDuration(rStartDate, rStartTime, rEndDate, rEndTime);
-
-            if (dCalc && dCalc.minutes < 1) {
-              dCalc.display = '00:00';
-            }
-
-            const isDurationValid = dCalc.minutes > 0;
-
-            return (
-              <TableRow key={record._id}>
-                {/* Service User Name */}
-                <TableCell>
-                  <span className="text-sm font-bold p-1.5 text-theme mr-3">{room}</span>
-                  <span className="text-sm font-medium">{serviceUserName}</span>
-                </TableCell>
-
-                {/* --- Start Date --- */}
-                <TableCell className="text-sm">
-                  {isEditing ? (
-                    <div className="relative">
-                      <DatePicker
-                        selected={
-                          editForm.startDate
-                            ? moment(editForm.startDate).toDate()
-                            : null
-                        }
-                        onChange={(date: Date | null) => {
-                          const val = date
-                            ? moment(date).format('YYYY-MM-DD')
-                            : '';
-                          onFormChange('startDate', val);
-                        }}
-                        dateFormat="dd-MM-yyyy"
-                        className={datePickerClass}
-                        placeholderText="Start Date"
-                        portalId="root"
-                      />
-                    </div>
-                  ) : (
-                    displayDate(rStartDate)
-                  )}
-                </TableCell>
-
-                {/* --- Start Time --- */}
-                <TableCell className="font-mono text-sm">
-                  {isEditing ? (
-                    <Input
-                      value={editForm.startTime}
-                      onChange={(e) =>
-                        onFormChange('startTime', e.target.value)
-                      }
-                      onBlur={(e) => onTimeBlur('startTime', e.target.value)}
-                      placeholder="HH:mm"
-                      className="h-8 w-20 font-mono text-xs"
-                      maxLength={5}
-                    />
-                  ) : (
-                    displayTime(rStartTime)
-                  )}
-                </TableCell>
-
-                {/* --- End Date --- */}
-                <TableCell className="text-sm">
-                  {isEditing ? (
-                    <div className="relative">
-                      <DatePicker
-                        selected={
-                          editForm.endDate
-                            ? moment(editForm.endDate).toDate()
-                            : null
-                        }
-                        onChange={(date: Date | null) => {
-                          const val = date
-                            ? moment(date).format('YYYY-MM-DD')
-                            : '';
-                          onFormChange('endDate', val);
-                        }}
-                        dateFormat="dd-MM-yyyy"
-                        className={datePickerClass}
-                        placeholderText="End Date"
-                        portalId="root"
-                        // minDate={
-                        //   editForm.startDate
-                        //     ? moment(editForm.startDate).toDate()
-                        //     : null
-                        // }
-                      />
-                    </div>
-                  ) : (
-                    displayDate(rEndDate)
-                  )}
-                </TableCell>
-
-                {/* --- End Time --- */}
-                <TableCell className="font-mono text-sm">
-                  {isEditing ? (
-                    <Input
-                      value={editForm.endTime}
-                      onChange={(e) => onFormChange('endTime', e.target.value)}
-                      onBlur={(e) => onTimeBlur('endTime', e.target.value)}
-                      placeholder="HH:mm"
-                      className="h-8 w-20 font-mono text-xs"
-                      maxLength={5}
-                    />
-                  ) : (
-                    displayTime(rEndTime)
-                  )}
-                </TableCell>
-
-                {/* --- Duration --- */}
-                <TableCell className="text-sm">
-                  <div
-                    className={`flex items-center gap-1 font-mono text-sm ${
-                      !isDurationValid && isEditing
-                        ? 'font-bold text-red-500'
-                        : 'text-black'
-                    }`}
-                  >
-                    {dCalc.display}
-                  </div>
-                </TableCell>
-
-                {/* --- Action --- */}
-                <TableCell className="text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    {isEditing ? (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={onCancelEdit}
-                          disabled={isUpdating}
-                          className="h-8 px-2"
-                        >
-                          <XIcon className="mr-1 h-3 w-3" />
-                          Cancel
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={onSaveEdit}
-                          disabled={isUpdating || !isDurationValid}
-                          className="h-8 px-2"
-                        >
-                          {isUpdating ? (
-                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                          ) : (
-                            <Check className="mr-1 h-3 w-3" />
-                          )}
-                          Save
-                        </Button>
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        {/* Show History Button if History exists */}
-                        {record.history && record.history.length > 0 && (
-                          <Button
-                            size="sm"
-                            onClick={() => onViewHistory(record)}
-                            title="View History"
-                          >
-                            <History className="h-4 w-4" />
-                          </Button>
-                        )}
-
-                        {/* Reconcile Button */}
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => onEditClick(record)}
-                          className="h-8 px-2"
-                        >
-                          Reconcile
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <DataGrid
+        columns={columns}
+        data={data}
+        serverSort={serverSort}
+        meta={{
+          editForm,
+          onFormChange,
+          datePickerClass,
+          editingRecordId,
+          onTimeBlur,
+          onCancelEdit,
+          isUpdating,
+          onSaveEdit,
+          onViewHistory,
+          onEditClick
+        }}
+        getRowId={(record) => record._id}
+      />
 
       {/* Pagination & Editing Error Display */}
       <div className="flex flex-col gap-2">

@@ -19,13 +19,9 @@ import {
   DialogTitle
 } from '@/components/ui/dialog';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
 import { useSelector } from 'react-redux';
@@ -190,6 +186,101 @@ const HistoryRow = ({
     </div>
   </div>
 );
+
+interface TableMeta {
+  openHistory: (
+    employeeId: string,
+    employeeName: string,
+    trainingId?: string | null | undefined,
+    trainingName?: string | undefined
+  ) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<MatrixRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((row) => `${row.employeeId?.firstName ?? ''} ${row.employeeId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: row } }) => (
+      <div className="flex items-center space-x-3">
+        <img
+          src={row.employeeId.avatar || '/placeholder.jpg'}
+          alt="avatar"
+          className="h-9 w-9 rounded-full object-cover"
+        />
+        <div className="flex flex-col">
+          <span className="font-medium text-gray-900">
+            {row.employeeId.firstName} {row.employeeId.lastName}
+          </span>
+          <span className="text-sm text-gray-500">{row.employeeId.email}</span>
+        </div>
+      </div>
+    )
+  }),
+  columnHelper.accessor((row) => getDepartmentName(row), {
+    id: 'department',
+    header: 'Department',
+    cell: ({ row: { original: row } }) => getDepartmentName(row) || '—'
+  }),
+  columnHelper.accessor((row) => getDesignationName(row), {
+    id: 'designation',
+    header: 'Designation',
+    cell: ({ row: { original: row } }) => getDesignationName(row) || '—'
+  }),
+  columnHelper.accessor((row) => row.trainingId?.name, {
+    id: 'training',
+    header: 'Training',
+    cell: ({ row: { original: row } }) =>
+      row.trainingId ? (
+        <span className="font-medium text-gray-700">{row.trainingId.name}</span>
+      ) : (
+        <span className="text-gray-400">Not Assigned</span>
+      )
+  }),
+  columnHelper.accessor((row) => row.assignedDate, {
+    id: 'assignedDate',
+    header: 'Assigned Date',
+    cell: ({ row: { original: row } }) => formatDate(row.assignedDate)
+  }),
+  columnHelper.accessor((row) => row.expireDate, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: row } }) => formatDate(row.expireDate)
+  }),
+  columnHelper.accessor((row) => row.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: row } }) => <StatusBadge status={row.status} />
+  }),
+  columnHelper.display({
+    id: 'history',
+    header: 'History',
+    cell: ({ row: { original: row }, table }) => {
+      const { openHistory } = table.options.meta!;
+
+      return (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="bg-theme hover:bg-theme/90 text-white"
+          onClick={(e) => {
+            e.stopPropagation();
+            openHistory(
+              row.employeeId._id,
+              `${row.employeeId.firstName || ''} ${row.employeeId.lastName || ''}`.trim(),
+              row.trainingId?._id,
+              row.trainingId?.name
+            );
+          }}
+        >
+          <History className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export const TrainingMatrix = ({ moduleSelect }: ModuleComponentProps) => {
   const { id } = useParams();
@@ -530,88 +621,22 @@ const downloadCsv = async () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Designation</TableHead>
-                    <TableHead>Training</TableHead>
-                    <TableHead>Assigned Date</TableHead>
-                    <TableHead>Expiry Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">History</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row, idx) => (
-                    <TableRow
-                      key={row._id || `${row.employeeId._id}-missing-${idx}`}
-                      className="cursor-pointer transition-colors hover:bg-gray-50"
-                      onClick={() =>
-                        openHistory(
-                          row.employeeId._id,
-                          `${row.employeeId.firstName || ''} ${row.employeeId.lastName || ''}`.trim(),
-                          row.trainingId?._id,
-                          row.trainingId?.name
-                        )
-                      }
-                    >
-                      <TableCell>
-                        <div className="flex items-center space-x-3">
-                          <img
-                            src={row.employeeId.avatar || '/placeholder.jpg'}
-                            alt="avatar"
-                            className="h-9 w-9 rounded-full object-cover"
-                          />
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {row.employeeId.firstName} {row.employeeId.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {row.employeeId.email}
-                            </span>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{getDepartmentName(row) || '—'}</TableCell>
-                      <TableCell>{getDesignationName(row) || '—'}</TableCell>
-                      <TableCell>
-                        {row.trainingId ? (
-                          <span className="font-medium text-gray-700">
-                            {row.trainingId.name}
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">Not Assigned</span>
-                        )}
-                      </TableCell>
-                      <TableCell>{formatDate(row.assignedDate)}</TableCell>
-                      <TableCell>{formatDate(row.expireDate)}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={row.status} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="bg-theme hover:bg-theme/90 text-white"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openHistory(
-                              row.employeeId._id,
-                              `${row.employeeId.firstName || ''} ${row.employeeId.lastName || ''}`.trim(),
-                              row.trainingId?._id,
-                              row.trainingId?.name
-                            );
-                          }}
-                        >
-                          <History className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={rows}
+                meta={{ openHistory }}
+                getRowId={(row, idx) => row._id || `${row.employeeId._id}-missing-${idx}`}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(row) => ({
+                  onClick: () =>
+                    openHistory(
+                      row.employeeId._id,
+                      `${row.employeeId.firstName || ''} ${row.employeeId.lastName || ''}`.trim(),
+                      row.trainingId?._id,
+                      row.trainingId?.name
+                    )
+                })}
+              />
             </div>
           )}
         </div>

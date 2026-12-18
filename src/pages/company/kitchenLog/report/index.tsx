@@ -35,10 +35,10 @@ import {
   KitchenReportLayout,
   KitchenReportMeta,
   rangeLabel,
-  ReportCell,
   ReportSection
 } from './components/reportLayout';
 import { KitchenReportPDF } from './components/KitchenReportPDF';
+import { ReportTable } from './components/ReportTable';
 
 const MODULE_OPTIONS = KITCHEN_FREQUENCIES.map(({ key, label }) => ({
   label,
@@ -344,38 +344,6 @@ export default function KitchenReportPage() {
     );
   };
 
-  const renderCell = (cell: ReportCell, cellIndex: number, sheet?: boolean) => (
-    <td
-      key={cellIndex}
-      colSpan={cell.span}
-      className={cn(
-        'whitespace-pre-line px-2 py-1.5 align-top',
-        sheet
-          ? 'border border-gray-800'
-          : 'border-b border-r border-gray-200 last:border-r-0',
-        !sheet && cellIndex === 0 && 'font-semibold',
-        cell.strong && 'font-bold',
-        !cell.heading && 'text-sm sm:text-base',
-        cell.align === 'center' && 'text-center',
-        cell.align === 'right' && 'text-right',
-        cell.tall && 'h-16'
-      )}
-    >
-      {cell.image && (
-        <img
-          src={cell.image}
-          alt="Signature"
-          className={cn(
-            'mb-1 h-10 max-w-[160px] object-contain',
-            cell.align === 'center' && 'mx-auto block'
-          )}
-        />
-      )}
-      {cell.label && <span className="font-bold">{cell.label}</span>}
-      {cell.text}
-    </td>
-  );
-
   const renderSection = (section: ReportSection, index: number) => (
     <div key={index} className="space-y-1.5">
       {section.title && (
@@ -387,39 +355,7 @@ export default function KitchenReportPage() {
           !section.sheet && 'rounded-xl border border-gray-200'
         )}
       >
-        <table
-          className={cn(
-            'w-full border-collapse text-xs text-black',
-            section.sheet ? 'min-w-[520px]' : 'min-w-[720px]'
-          )}
-        >
-          {!section.sheet && (
-            <thead>
-              <tr className="bg-gray-100">
-                {section.columns.map((column, columnIndex) => (
-                  <th
-                    key={`${column.label}-${columnIndex}`}
-                    className="border-b border-r border-gray-200 px-2 py-2 text-left font-bold last:border-r-0"
-                  >
-                    {column.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-          )}
-          <tbody>
-            {section.rows.map((row, rowIndex) => (
-              <tr
-                key={rowIndex}
-                className={!section.sheet && rowIndex % 2 ? 'bg-gray-50' : ''}
-              >
-                {row.map((cell, cellIndex) =>
-                  renderCell(cell, cellIndex, section.sheet)
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ReportTable section={section} />
       </div>
       {section.note && (
         <p className="whitespace-pre-line pt-1 text-xs text-black">

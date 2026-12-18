@@ -3,13 +3,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -75,6 +71,99 @@ interface AttendanceRecord {
   source?: string;
   createdAt?: string;
 }
+
+interface TableMeta {
+  viewUserHistory: (user: AttendanceUser) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<AttendanceUser, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((user) => `${user.userId?.firstName ?? ''} ${user.userId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: user } }) => (
+      <>
+        {user.userId.firstName} {user.userId.lastName}
+      </>
+    ),
+    meta: { cellClassName: 'font-medium' }
+  }),
+  columnHelper.accessor((user) => user.userId?.departmentId?.departmentName, {
+    id: 'department',
+    header: 'Department',
+    cell: ({ row: { original: user } }) =>
+      user.userId.departmentId?.departmentName || 'N/A'
+  }),
+  columnHelper.accessor((user) => user.attendanceCount, {
+    id: 'daysPresent',
+    header: 'Days Present',
+    meta: { headerClassName: 'text-center', cellClassName: 'text-center' }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: user }, table }) => {
+      const { viewUserHistory } = table.options.meta!;
+
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => viewUserHistory(user)}
+        >
+          <FileText className="mr-1 h-4 w-4" />
+          View Details
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
+const detailColumnHelper = createGridColumnHelper<AttendanceRecord>();
+
+const detailColumns = detailColumnHelper.columns([
+  detailColumnHelper.accessor((record) => record.createdAt, {
+    id: 'date',
+    header: 'Date',
+    cell: ({ row: { original: record } }) =>
+      moment(record.createdAt).isValid()
+        ? moment(record.createdAt).format('YYYY-MM-DD')
+        : record.createdAt || '-'
+  }),
+  detailColumnHelper.accessor((record) => record.clockIn, {
+    id: 'clockIn',
+    header: 'Clock In',
+    cell: ({ row: { original: record } }) => (
+      <div className="flex items-center">
+        <Clock className="mr-1 h-3 w-3 text-gray-500" />
+        {record.clockIn || '-'}
+      </div>
+    )
+  }),
+  detailColumnHelper.accessor((record) => record.clockOut, {
+    id: 'clockOut',
+    header: 'Clock Out',
+    cell: ({ row: { original: record } }) => (
+      <div className="flex items-center">
+        <Clock className="mr-1 h-3 w-3 text-gray-500" />
+        {record.clockOut || '-'}
+      </div>
+    )
+  }),
+  detailColumnHelper.accessor((record) => record.duration, {
+    id: 'durationHour',
+    header: 'Duration(Hour)',
+    cell: ({ row: { original: record } }) => record.duration || '-'
+  }),
+  detailColumnHelper.accessor((record) => record.source, {
+    id: 'method',
+    header: 'Method',
+    cell: ({ row: { original: record } }) => record?.source || 'N/A',
+    meta: { cellClassName: 'text-xs capitalize' }
+  })
+]);
 
 export default function AttendanceReport() {
   const [fromDate, setFromDate] = useState('');
@@ -348,45 +437,12 @@ export default function AttendanceReport() {
               </h2>
 
               <div className="rounded-md ">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Employee</TableHead>
-                      <TableHead>Department</TableHead>
-                      <TableHead className="text-center">
-                        Days Present
-                      </TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {reportData.map((user) => (
-                      <TableRow key={user._id}>
-                        <TableCell className="font-medium">
-                          {user.userId.firstName} {user.userId.lastName}
-                        </TableCell>
-                        <TableCell>
-                          {user.userId.departmentId?.departmentName || 'N/A'}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {user.attendanceCount}
-                        </TableCell>
-
-                        
-                        <TableCell className="text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => viewUserHistory(user)}
-                          >
-                            <FileText className="mr-1 h-4 w-4" />
-                            View Details
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <DataGrid
+                  columns={columns}
+                  data={reportData}
+                  meta={{ viewUserHistory }}
+                  getRowId={(user) => user._id}
+                />
               </div>
             </div>
           )}
@@ -430,46 +486,11 @@ export default function AttendanceReport() {
             </div>
 
             <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Clock In</TableHead>
-                    <TableHead>Clock Out</TableHead>
-                    <TableHead>Duration(Hour)</TableHead>
-                    <TableHead>Method</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {userHistory.map((record) => (
-                    <TableRow key={record._id}>
-                      <TableCell>
-                        {/* Display date cleanly if possible, otherwise raw string */}
-                        {moment(record.createdAt).isValid() 
-                          ? moment(record.createdAt).format('YYYY-MM-DD') 
-                          : record.createdAt || '-'}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center">
-                          <Clock className="mr-1 h-3 w-3 text-gray-500" />
-                          {record.clockIn || '-'}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center">
-                          <Clock className="mr-1 h-3 w-3 text-gray-500" />
-                          {record.clockOut || '-'}
-                        </div>
-                      </TableCell>
-                      <TableCell>{record.duration || '-'}</TableCell>
-
-                      <TableCell className="text-xs capitalize">
-                        {record?.source || 'N/A'}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={detailColumns}
+                data={userHistory}
+                getRowId={(record) => record._id}
+              />
             </div>
 
             {userHistory.length > 0 && (

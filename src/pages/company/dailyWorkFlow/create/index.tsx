@@ -30,6 +30,10 @@ import { BlinkingDots } from '@/components/shared/blinking-dots';
 import moment from '@/lib/moment-setup';
 import { useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
+import {
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 
 interface WorkFlowTask {
   taskName: string;
@@ -135,6 +139,233 @@ const isPresetMatch = (taskName: string, presets: any[]) => {
     (p) => p.title?.trim().toLowerCase() === taskName.trim().toLowerCase()
   );
 };
+
+interface TableMeta {
+  renderTaskNameField: any;
+  formErrors: Partial<Record<string, string>>;
+  handleTaskChange: (
+    index: number,
+    field: keyof WorkFlowTask,
+    value: any
+  ) => void;
+  handleTimeBlur: (value: string, updater: (val: string) => void) => void;
+  renderDurationBadges: any;
+  handleOpenNoteModal: (index: number) => void;
+  handleToggleEditTaskSelection: (index: number) => void;
+  setDeleteIndex: React.Dispatch<React.SetStateAction<number | null>>;
+}
+
+const columnHelper = createGridColumnHelper<WorkFlowTask, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.display({
+    id: 'taskName',
+    header: 'Task Name',
+    cell: ({ row: { original: task, index }, table }) => {
+      const { renderTaskNameField } = table.options.meta!;
+
+      return renderTaskNameField(task, index);
+    },
+    meta: {
+      headerClassName: 'w-[55%] px-4 py-3 min-w-[260px]',
+      cellClassName: 'w-[45%] pr-2 py-3 align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'startTime',
+    header: 'Start Time',
+    cell: ({ row: { original: task, index }, table }) => {
+      const { formErrors, handleTaskChange, handleTimeBlur } =
+        table.options.meta!;
+
+      return (
+        <>
+          <Input
+            value={task.startTime}
+            placeholder="09:00"
+            maxLength={5}
+            className={`font-mono text-sm ${
+              formErrors[`tasks.${index}.startTime`] ? 'border-red-500' : ''
+            }`}
+            onChange={(e) => {
+              let val = e.target.value.replace(/[^0-9:]/g, '').slice(0, 5);
+              const current = task.startTime;
+              if (
+                val.length === 2 &&
+                current.length === 1 &&
+                !val.includes(':')
+              )
+                val += ':';
+              handleTaskChange(index, 'startTime', val);
+            }}
+            onBlur={(e) =>
+              handleTimeBlur(e.target.value, (val) =>
+                handleTaskChange(index, 'startTime', val)
+              )
+            }
+          />
+          {formErrors[`tasks.${index}.startTime`] && (
+            <p className="mt-1 text-xs font-medium text-red-500">
+              {formErrors[`tasks.${index}.startTime`]}
+            </p>
+          )}
+        </>
+      );
+    },
+    meta: {
+      headerClassName: 'px-4 py-3 min-w-[140px]',
+      cellClassName: 'px-2 py-3 align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'endTime',
+    header: 'End Time',
+    cell: ({ row: { original: task, index }, table }) => {
+      const { formErrors, handleTaskChange, handleTimeBlur } =
+        table.options.meta!;
+
+      return (
+        <>
+          <Input
+            value={task.endTime}
+            placeholder="17:00"
+            maxLength={5}
+            className={`font-mono text-sm ${
+              formErrors[`tasks.${index}.endTime`] ? 'border-red-500' : ''
+            }`}
+            onChange={(e) => {
+              let val = e.target.value.replace(/[^0-9:]/g, '').slice(0, 5);
+              const current = task.endTime;
+              if (
+                val.length === 2 &&
+                current.length === 1 &&
+                !val.includes(':')
+              )
+                val += ':';
+              handleTaskChange(index, 'endTime', val);
+            }}
+            onBlur={(e) =>
+              handleTimeBlur(e.target.value, (val) =>
+                handleTaskChange(index, 'endTime', val)
+              )
+            }
+          />
+          {formErrors[`tasks.${index}.endTime`] && (
+            <p className="mt-1 text-xs font-medium text-red-500">
+              {formErrors[`tasks.${index}.endTime`]}
+            </p>
+          )}
+        </>
+      );
+    },
+    meta: {
+      headerClassName: 'px-4 py-3 min-w-[140px]',
+      cellClassName: 'px-2 py-3 align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'durationMins',
+    header: 'Duration (Mins)',
+    cell: ({ row: { original: task, index }, table }) => {
+      const { formErrors, handleTaskChange, renderDurationBadges } =
+        table.options.meta!;
+      const hasTimes = Boolean(task.startTime && task.endTime);
+      return (
+        <>
+          <Input
+            type="text"
+            inputMode="decimal"
+            value={task.duration || ''}
+            placeholder="Minutes (e.g. 45)"
+            readOnly={hasTimes}
+            className={`text-sm ${
+              hasTimes
+                ? 'bg-gray-100 text-gray-700 cursor-not-allowed font-mono'
+                : ''
+            } ${formErrors[`tasks.${index}.duration`] ? 'border-red-500' : ''}`}
+            onChange={(e) =>
+              handleTaskChange(
+                index,
+                'duration',
+                sanitizeDurationInput(e.target.value)
+              )
+            }
+          />
+          {formErrors[`tasks.${index}.duration`] && (
+            <p className="mt-1 text-xs font-medium text-red-500">
+              {formErrors[`tasks.${index}.duration`]}
+            </p>
+          )}
+          {!hasTimes &&
+            !task.duration &&
+            renderDurationBadges(index, task.duration)}
+        </>
+      );
+    },
+    meta: {
+      headerClassName: 'px-4 py-3 min-w-[220px]',
+      cellClassName: 'px-2 py-3 align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: task, index }, table }) => {
+      const { handleOpenNoteModal } = table.options.meta!;
+
+      return (
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => handleOpenNoteModal(index)}
+          title={task.note ? 'Edit Note' : 'Add Note'}
+        >
+          <NotebookText className="h-5 w-5 mr-2" />
+          Note
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'px-4 py-3 text-center min-w-[80px]',
+      cellClassName: 'px-4 py-3 text-center align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { index }, table }) => {
+      const { handleToggleEditTaskSelection, setDeleteIndex } =
+        table.options.meta!;
+
+      return (
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => handleToggleEditTaskSelection(index)}
+            title="Change Task Selection"
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="destructive"
+            size="icon"
+            onClick={() => setDeleteIndex(index)}
+            title="Remove Task"
+            className="h-9 w-9"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'px-4 py-3 text-right min-w-[110px]',
+      cellClassName: 'px-4 py-3 text-right align-top'
+    }
+  })
+]);
 
 const DailyWorkFlowCreatePage: React.FC = () => {
   const { toast } = useToast();
@@ -844,175 +1075,25 @@ const DailyWorkFlowCreatePage: React.FC = () => {
 
                 {/* Desktop View: Table */}
                 <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-xs uppercase text-gray-700">
-                      <tr>
-                        <th className="w-[55%] px-4 py-3 min-w-[260px]">Task Name</th>
-                        <th className="px-4 py-3 min-w-[140px]">Start Time</th>
-                        <th className="px-4 py-3 min-w-[140px]">End Time</th>
-                        <th className="px-4 py-3 min-w-[220px]">Duration (Mins)</th>
-                        <th className="px-4 py-3 text-center min-w-[80px]">Note</th>
-                        <th className="px-4 py-3 text-right min-w-[110px]">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {tasks.map((task, index) => {
-                        const hasTimes = Boolean(task.startTime && task.endTime);
-                        return (
-                        <tr key={index} className="hover:bg-slate-50/50">
-                          {/* Task Name Column */}
-                          <td className="w-[45%] pr-2 py-3 align-top">
-                            {renderTaskNameField(task, index)}
-                          </td>
-
-                          {/* Start Time Column */}
-                          <td className="px-2 py-3 align-top">
-                            <Input
-                              value={task.startTime}
-                              placeholder="09:00"
-                              maxLength={5}
-                              className={`font-mono text-sm ${
-                                formErrors[`tasks.${index}.startTime`]
-                                  ? 'border-red-500'
-                                  : ''
-                              }`}
-                              onChange={(e) => {
-                                let val = e.target.value
-                                  .replace(/[^0-9:]/g, '')
-                                  .slice(0, 5);
-                                const current = task.startTime;
-                                if (
-                                  val.length === 2 &&
-                                  current.length === 1 &&
-                                  !val.includes(':')
-                                )
-                                  val += ':';
-                                handleTaskChange(index, 'startTime', val);
-                              }}
-                              onBlur={(e) =>
-                                handleTimeBlur(e.target.value, (val) =>
-                                  handleTaskChange(index, 'startTime', val)
-                                )
-                              }
-                            />
-                            {formErrors[`tasks.${index}.startTime`] && (
-                              <p className="mt-1 text-xs font-medium text-red-500">
-                                {formErrors[`tasks.${index}.startTime`]}
-                              </p>
-                            )}
-                          </td>
-
-                          {/* End Time Column */}
-                          <td className="px-2 py-3 align-top">
-                            <Input
-                              value={task.endTime}
-                              placeholder="17:00"
-                              maxLength={5}
-                              className={`font-mono text-sm ${
-                                formErrors[`tasks.${index}.endTime`]
-                                  ? 'border-red-500'
-                                  : ''
-                              }`}
-                              onChange={(e) => {
-                                let val = e.target.value
-                                  .replace(/[^0-9:]/g, '')
-                                  .slice(0, 5);
-                                const current = task.endTime;
-                                if (
-                                  val.length === 2 &&
-                                  current.length === 1 &&
-                                  !val.includes(':')
-                                )
-                                  val += ':';
-                                handleTaskChange(index, 'endTime', val);
-                              }}
-                              onBlur={(e) =>
-                                handleTimeBlur(e.target.value, (val) =>
-                                  handleTaskChange(index, 'endTime', val)
-                                )
-                              }
-                            />
-                            {formErrors[`tasks.${index}.endTime`] && (
-                              <p className="mt-1 text-xs font-medium text-red-500">
-                                {formErrors[`tasks.${index}.endTime`]}
-                              </p>
-                            )}
-                          </td>
-
-                          {/* Duration Column */}
-                          <td className="px-2 py-3 align-top">
-                            <Input
-                              type="text"
-                              inputMode="decimal"
-                              value={task.duration || ''}
-                              placeholder="Minutes (e.g. 45)"
-                              readOnly={hasTimes}
-                              className={`text-sm ${
-                                hasTimes
-                                  ? 'bg-gray-100 text-gray-700 cursor-not-allowed font-mono'
-                                  : ''
-                              } ${
-                                formErrors[`tasks.${index}.duration`]
-                                  ? 'border-red-500'
-                                  : ''
-                              }`}
-                              onChange={(e) =>
-                                handleTaskChange(
-                                  index,
-                                  'duration',
-                                  sanitizeDurationInput(e.target.value)
-                                )
-                              }
-                            />
-                            {formErrors[`tasks.${index}.duration`] && (
-                              <p className="mt-1 text-xs font-medium text-red-500">
-                                {formErrors[`tasks.${index}.duration`]}
-                              </p>
-                            )}
-                            {!hasTimes && !task.duration &&
-                              renderDurationBadges(index, task.duration)}
-                          </td>
-
-                          {/* Note Icon Button Column */}
-                          <td className="px-4 py-3 text-center align-top">
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => handleOpenNoteModal(index)}
-                              title={task.note ? 'Edit Note' : 'Add Note'}
-                            >
-                              <NotebookText className="h-5 w-5 mr-2" />Note
-                            </Button>
-                          </td>
-
-                          {/* Action Column */}
-                          <td className="px-4 py-3 text-right align-top">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                onClick={() => handleToggleEditTaskSelection(index)}
-                                title="Change Task Selection"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="destructive"
-                                size="icon"
-                                onClick={() => setDeleteIndex(index)}
-                                title="Remove Task"
-                                className="h-9 w-9"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <DataGrid
+                    unstyled
+                    columns={columns}
+                    data={tasks}
+                    meta={{
+                      renderTaskNameField,
+                      formErrors,
+                      handleTaskChange,
+                      handleTimeBlur,
+                      renderDurationBadges,
+                      handleOpenNoteModal,
+                      handleToggleEditTaskSelection,
+                      setDeleteIndex
+                    }}
+                    rowClassName="hover:bg-slate-50/50"
+                    className="w-full text-left text-sm"
+                    headerClassName="bg-slate-50 text-xs uppercase text-gray-700"
+                    bodyClassName="divide-y divide-gray-100"
+                  />
                 </div>
               </>
             )}

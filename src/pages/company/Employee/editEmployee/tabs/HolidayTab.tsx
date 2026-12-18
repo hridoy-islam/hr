@@ -11,13 +11,10 @@ import {
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +34,64 @@ import { useSelector } from 'react-redux';
 interface HolidayTabProps {
   formData?: any;
 }
+
+interface TableMeta {
+  getStatusBadge: any;
+  formatDate: (dateString: string) => string;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((holiday) => holiday.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: holiday }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(holiday.status);
+    }
+  }),
+  columnHelper.accessor((holiday) => holiday.holidayType, {
+    id: 'holidayType',
+    header: 'Holiday Type',
+    cell: ({ row: { original: holiday } }) =>
+      holiday.holidayType.charAt(0).toUpperCase() +
+        holiday.holidayType.slice(1) || '-'
+  }),
+  columnHelper.accessor((holiday) => holiday.startDate, {
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: holiday }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(holiday.startDate);
+    }
+  }),
+  columnHelper.accessor((holiday) => holiday.endDate, {
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: holiday }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(holiday.endDate);
+    }
+  }),
+  columnHelper.accessor((holiday) => holiday.reason, {
+    id: 'reason',
+    header: 'Reason',
+    cell: ({ row: { original: holiday } }) => holiday?.reason || '-',
+    meta: {
+      headerClassName: 'w-[30%]',
+      cellClassName: 'w-[30%] whitespace-pre-wrap font-medium'
+    }
+  }),
+  columnHelper.accessor((holiday) => holiday.hours, {
+    id: 'hours',
+    header: 'Hours',
+    meta: { headerClassName: 'w-[10%]' }
+  })
+]);
 
 const HolidayTab: React.FC<HolidayTabProps> = ({ formData }) => {
   const { user } = useSelector((state: any) => state.auth);
@@ -524,52 +579,21 @@ const HolidayTab: React.FC<HolidayTabProps> = ({ formData }) => {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Holiday Type</TableHead>
-                        <TableHead>Start Date</TableHead>
-                        <TableHead>End Date</TableHead>
-                        <TableHead className="w-[30%]">Reason</TableHead>
-                        <TableHead className="w-[10%]">Hours</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {holidays.length > 0 ? (
-                        holidays.map((holiday, index) => (
-                          <TableRow
-                            key={`${holiday.startDate}-${holiday.title}-${index}`}
-                          >
-                            <TableCell>
-                              {getStatusBadge(holiday.status)}
-                            </TableCell>
-                            <TableCell>
-                              {holiday.holidayType.charAt(0).toUpperCase() +
-                                holiday.holidayType.slice(1) || '-'}
-                            </TableCell>
-                            <TableCell>
-                              {formatDate(holiday.startDate)}
-                            </TableCell>
-                            <TableCell>{formatDate(holiday.endDate)}</TableCell>
-                            <TableCell className="w-[30%] whitespace-pre-wrap font-medium">
-                              {holiday?.reason || '-'}
-                            </TableCell>
-                            <TableCell>{holiday.hours}</TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell
-                            colSpan={6}
-                            className="text-center text-gray-500"
-                          >
-                            No leave requests found for {selectedYear}.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
+                  <DataGrid
+                    columns={columns}
+                    data={holidays}
+                    meta={{ getStatusBadge, formatDate }}
+                    getRowId={(holiday, index) =>
+                      `${holiday.startDate}-${holiday.title}-${index}`
+                    }
+                    placeholder={
+                      holidays.length > 0 ? null : (
+                        <DataGridMessage className="text-center text-gray-500">
+                          No leave requests found for {selectedYear}.
+                        </DataGridMessage>
+                      )
+                    }
+                  />
                 </div>
               </div>
             </CardContent>

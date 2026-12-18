@@ -3,13 +3,10 @@ import { BookUser, Pen, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 // import { InstitutionDialog } from './components/institution-dialog';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
@@ -21,6 +18,57 @@ import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 
+interface TableMeta {
+  navigate: any;
+  id: string | undefined;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((training) => training.name, {
+    id: 'trainingName',
+    meta: { sortKey: 'name' },
+    header: 'Training Name'
+  }),
+  columnHelper.accessor((training) => training.description, {
+    id: 'trainingDescription',
+    meta: { sortKey: 'description' },
+    header: 'Training Description'
+  }),
+  columnHelper.accessor((training) => training.validityDays, {
+    id: 'validityDays',
+    meta: { sortKey: 'validityDays' },
+    header: 'Validity Days'
+  }),
+  columnHelper.accessor((training) => training.reminderBeforeDays, {
+    id: 'expiryDays',
+    meta: { sortKey: 'reminderBeforeDays' },
+    header: 'Expiry Days'
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: training }, table }) => {
+      const { navigate, id } = table.options.meta!;
+
+      return (
+        <Button
+          variant="ghost"
+          className="bg-theme hover:bg-theme/90 border-none text-white"
+          size="icon"
+          onClick={() => {
+            navigate(`/company/${id}/edit-training/${training._id}`);
+          }}
+        >
+          <Pen className="h-4 w-4" />
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function CompanyTrainingPage() {
   const [training, setTraining] = useState<any>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -30,6 +78,12 @@ export default function CompanyTrainingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(10);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const user = useSelector((state: any) => state.auth.user);
   const {id} = useParams()
@@ -40,6 +94,7 @@ export default function CompanyTrainingPage() {
         params: {
           page,
           limit: entriesPerPage,
+          sort,
           companyId: id,
           ...(searchTerm ? { searchTerm } : {})
         }
@@ -54,8 +109,8 @@ export default function CompanyTrainingPage() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -110,43 +165,16 @@ export default function CompanyTrainingPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Training Name</TableHead>
-                <TableHead>Training Description</TableHead>
-                <TableHead>Validity Days</TableHead>
-                <TableHead>Expiry Days</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {training.map((training) => (
-                <TableRow key={training._id}>
-                  <TableCell>{training.name}</TableCell>
-                  <TableCell>{training.description}</TableCell>
-
-                  <TableCell>{training.validityDays}</TableCell>
-                  <TableCell>{training.reminderBeforeDays}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      className="bg-theme hover:bg-theme/90 border-none text-white"
-                      size="icon"
-                      onClick={() => {
-                        navigate(`/company/${id}/edit-training/${training._id}`);
-                      }}
-                    >
-                      <Pen className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={training}
+            serverSort={serverSort}
+            meta={{ navigate, id }}
+            getRowId={(training) => training._id}
+          />
         )}
 
-        {training.length > 50 && (
+        {totalPages > 1 && (
           <>
             <DynamicPagination
               pageSize={entriesPerPage}

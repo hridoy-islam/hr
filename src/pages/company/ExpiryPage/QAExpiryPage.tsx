@@ -8,13 +8,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -33,6 +30,79 @@ interface QAComplianceRow {
   // Status comes from the backend logic (missing, overdue, due-soon, scheduled)
   status: 'not-scheduled' | 'overdue' | 'due-soon' | 'scheduled';
 }
+
+interface TableMeta {
+  formatDate: any;
+  getStatusBadge: any;
+  handleEmployeeClick: (employeeId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<QAComplianceRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((emp) => `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: emp } }) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900">
+          {emp.firstName} {emp.lastName}
+        </span>
+        <span className="text-sm text-gray-500">{emp.email}</span>
+      </div>
+    ),
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((emp) => emp.scheduledDate, {
+    id: 'scheduledDate',
+    header: 'Scheduled Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return (
+        <div className="flex items-center gap-2 text-gray-700">
+          <Calendar className="h-4 w-4 text-gray-400" />
+          {formatDate(emp.scheduledDate)}
+        </div>
+      );
+    },
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((emp) => emp.status, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: emp }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(emp.status);
+    },
+    meta: { headerClassName: 'font-semibold text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: emp }, table }) => {
+      const { handleEmployeeClick } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleEmployeeClick(emp._id);
+          }}
+          className="bg-theme text-white hover:bg-theme/90"
+        >
+          Manage
+        </Button>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right'
+    }
+  })
+]);
 
 const QAExpiryPage = () => {
   const navigate = useNavigate();
@@ -150,74 +220,24 @@ const QAExpiryPage = () => {
             </div>
           ) : (
             <div className="">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="font-semibold text-gray-900">
-                      Employee
-                    </TableHead>
-                    <TableHead className="font-semibold text-gray-900">
-                      Scheduled Date
-                    </TableHead>
-                    <TableHead className="font-semibold text-gray-900">
-                      Status
-                    </TableHead>
-                    <TableHead className="text-right font-semibold text-gray-900">
-                      Action
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={4} className="h-32 text-center">
-                        <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
-                          <CheckCircle2 className="h-8 w-8 text-green-500/50" />
-                          <p>All employees are compliant with QA checks.</p>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    data.map((emp) => (
-                      <TableRow
-                        key={emp._id}
-                        className="cursor-pointer transition-colors hover:bg-gray-50"
-                        onClick={() => handleEmployeeClick(emp._id)}
-                      >
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium text-gray-900">
-                              {emp.firstName} {emp.lastName}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {emp.email}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-gray-700">
-                            <Calendar className="h-4 w-4 text-gray-400" />
-                            {formatDate(emp.scheduledDate)}
-                          </div>
-                        </TableCell>
-                        <TableCell>{getStatusBadge(emp.status)}</TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEmployeeClick(emp._id);
-                            }}
-                            className="bg-theme text-white hover:bg-theme/90"
-                          >
-                            Manage
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={data}
+                meta={{ formatDate, getStatusBadge, handleEmployeeClick }}
+                getRowId={(emp) => emp._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(emp) => ({ onClick: () => handleEmployeeClick(emp._id) })}
+                placeholder={
+                  data.length === 0 ? (
+                    <DataGridMessage className="h-32 text-center">
+                      <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
+                        <CheckCircle2 className="h-8 w-8 text-green-500/50" />
+                        <p>All employees are compliant with QA checks.</p>
+                      </div>
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

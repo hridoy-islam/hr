@@ -3,13 +3,10 @@ import { Pen, PlusIcon, Users2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -24,12 +21,142 @@ import {
 } from '@/components/ui/tooltip';
 import { useSelector } from 'react-redux';
 
+interface TableMeta {
+  navigate: any;
+  handleEdit: (vacancyData: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((vac) => vac.title, {
+    id: 'title',
+    header: 'Title',
+    meta: {
+      sortKey: 'title',
+      cellProps: ({ row: { original: vac }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`view-applicants/${vac._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((vac) => vac.employmentType, {
+    id: 'employmentType',
+    header: 'Employment Type',
+    meta: {
+      sortKey: 'employmentType',
+      cellProps: ({ row: { original: vac }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`view-applicants/${vac._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((vac) => vac.applicationDeadline, {
+    id: 'applicationDeadline',
+    header: 'Application Deadline',
+    cell: ({ row: { original: vac } }) =>
+      moment(vac.applicationDeadline).format('MMMM Do YYYY'),
+    meta: {
+      sortKey: 'applicationDeadline',
+      cellProps: ({ row: { original: vac }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`view-applicants/${vac._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((vac) => vac?.postedBy?.name, {
+    id: 'postedBy',
+    header: 'Posted By',
+    meta: {
+      sortKey: 'postedBy.name',
+      cellProps: ({ row: { original: vac }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`view-applicants/${vac._id}`) };
+      }
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: vac }, table }) => {
+      const { navigate, handleEdit } = table.options.meta!;
+
+      return (
+        <>
+          {/* Show Applicants */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                className="border-none bg-theme text-white hover:bg-theme/90"
+                size="sm"
+                onClick={() => navigate(`view-applicants/${vac._id}`)}
+              >
+                Check Applicants
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Show Applicants</TooltipContent>
+          </Tooltip>
+
+          {/* Edit Vacancy */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                className="border-none bg-theme text-white hover:bg-theme/90"
+                size="sm"
+                onClick={() => handleEdit(vac)}
+              >
+                Edit{' '}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Edit Vacancy</TooltipContent>
+          </Tooltip>
+
+          {/* Add Applicant */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                className="border-none bg-theme px-2 text-white hover:bg-theme/90"
+                size="sm"
+                onClick={() =>
+                  navigate(`add-applicant/${vac._id}`, {
+                    state: { vacancyTitle: vac.title }
+                  })
+                }
+              >
+                Add Applicant
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Add Applicant</TooltipContent>
+          </Tooltip>
+        </>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right',
+      cellClassName: 'flex flex-row items-center justify-end gap-2 text-right'
+    }
+  })
+]);
+
 export default function Vacancy() {
   const [vacancy, setVacancy] = useState<any[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -43,6 +170,7 @@ export default function Vacancy() {
           page,
           companyId:id,
           limit,
+          sort,
           ...(search ? { searchTerm: search } : {})
         }
       });
@@ -60,8 +188,8 @@ export default function Vacancy() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleStatusChange = async (id: string, status: boolean) => {
     try {
@@ -139,106 +267,16 @@ export default function Vacancy() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Title</TableHead>
-                <TableHead>Employment Type</TableHead>
-                <TableHead>Application Deadline</TableHead>
-                <TableHead>Posted By</TableHead>
-                {/* <TableHead>Status</TableHead> */}
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {vacancy.map((vac) => (
-                <TableRow key={vac._id}>
-                  <TableCell
-                    onClick={() => navigate(`view-applicants/${vac._id}`)}
-                  >
-                    {vac.title}
-                  </TableCell>
-                  <TableCell
-                    onClick={() => navigate(`view-applicants/${vac._id}`)}
-                  >
-                    {vac.employmentType}
-                  </TableCell>
-                  <TableCell
-                    onClick={() => navigate(`view-applicants/${vac._id}`)}
-                  >
-                    {moment(vac.applicationDeadline).format('MMMM Do YYYY')}
-                  </TableCell>
-                  <TableCell
-                    onClick={() => navigate(`view-applicants/${vac._id}`)}
-                  >
-                    {vac?.postedBy?.name}
-                  </TableCell>
-                  {/* <TableCell>
-                    <Switch
-                      checked={vac.status === 'active'}
-                      onCheckedChange={(checked) =>
-                        handleStatusChange(vac._id, checked)
-                      }
-                      className="mx-auto"
-                    />
-                  </TableCell> */}
-                  <TableCell className="flex flex-row items-center justify-end gap-2 text-right">
-                    {/* Show Applicants */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          className="border-none bg-theme text-white hover:bg-theme/90"
-                          size="sm"
-                          onClick={() => navigate(`view-applicants/${vac._id}`)}
-                        >
-                          Check Applicants
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Show Applicants</TooltipContent>
-                    </Tooltip>
-
-                    {/* Edit Vacancy */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          className="border-none bg-theme text-white hover:bg-theme/90"
-                          size="sm"
-                          onClick={() => handleEdit(vac)}
-                        >
-                          Edit{' '}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Edit Vacancy</TooltipContent>
-                    </Tooltip>
-
-                    {/* Add Applicant */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          className="border-none bg-theme px-2 text-white hover:bg-theme/90"
-                          size="sm"
-                          onClick={() =>
-                            navigate(`add-applicant/${vac._id}`, {
-                              state: { vacancyTitle: vac.title }
-                            })
-                          }
-                        >
-                          Add Applicant
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Add Applicant</TooltipContent>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={vacancy}
+            serverSort={serverSort}
+            meta={{ navigate, handleEdit }}
+            getRowId={(vac) => vac._id}
+          />
         )}
 
-        {vacancy.length > 40 && (
+        {totalPages > 1 && (
           <>
             <DynamicPagination
               pageSize={entriesPerPage}

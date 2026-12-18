@@ -15,13 +15,10 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -257,6 +254,177 @@ const PayrollPDF = ({
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
+// Weekdays sort in calendar order, not by name
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+interface TableMeta {
+  handlePayRateChange: (recordId: string, newRate: string | number) => void;
+  applyAllOption: { rate: string | number; recordId: string } | null;
+  handleApplyToAll: () => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((att) => att.shiftName, {
+    id: 'shiftName',
+    header: 'Shift Name',
+    cell: ({ row: { original: att } }) => (
+      <>
+        <div className="font-semibold text-gray-900">{att.shiftName}</div>
+        <div className="text-xs font-medium text-gray-500">
+          {att.isAL ? (
+            <span className="italic text-gray-800"></span>
+          ) : (
+            `${att.rotaStartTime} - ${att.rotaEndTime} (${att.shiftScheduledStr})`
+          )}
+        </div>
+        {att.isDifferentShiftDate && !att.isAL && (
+          <span className="text-[10px] font-semibold text-orange-500">
+            (Cross-day Shift)
+          </span>
+        )}
+      </>
+    ),
+    meta: { headerClassName: 'font-extrabold  text-black' }
+  }),
+  columnHelper.accessor((att) => att.startDateStr, {
+    id: 'startDate',
+    header: 'Start Date',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium'
+    }
+  }),
+  columnHelper.accessor((att) => WEEKDAYS.indexOf(att.startWeekdayStr), {
+    cell: ({ row }) => row.original.startWeekdayStr,
+    id: 'weekdays',
+    header: 'Weekdays',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium text-gray-800'
+    }
+  }),
+  columnHelper.accessor((att) => att.startTimeStr, {
+    id: 'startTime',
+    header: 'Start Time',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium text-gray-800'
+    }
+  }),
+  columnHelper.accessor((att) => att.endDateStr, {
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: att } }) => (
+      <>
+        {att.endDateStr}
+        {att.isDifferentWorkedDate && (
+          <span className="ml-1 text-[10px] text-orange-500">*</span>
+        )}
+      </>
+    ),
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium'
+    }
+  }),
+  columnHelper.accessor((att) => WEEKDAYS.indexOf(att.endWeekdayStr), {
+    cell: ({ row }) => row.original.endWeekdayStr,
+    id: 'weekdays2',
+    header: 'Weekdays',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium text-gray-800'
+    }
+  }),
+  columnHelper.accessor((att) => att.endTimeStr, {
+    id: 'endTime',
+    header: 'End Time',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-medium text-gray-800'
+    }
+  }),
+  columnHelper.accessor((att) => att.actualHourStr, {
+    id: 'actualHour',
+    header: 'Actual Hour',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-semibold text-gray-800'
+    }
+  }),
+  columnHelper.accessor((att) => att.durationStr, {
+    id: 'duration',
+    header: 'Duration',
+    meta: {
+      headerClassName: 'font-extrabold  text-black',
+      cellClassName: 'font-semibold text-blue-600'
+    }
+  }),
+  columnHelper.display({
+    id: 'payRate',
+    header: 'Pay Rate',
+    cell: ({ row: { original: att }, table }) => {
+      const { handlePayRateChange, applyAllOption, handleApplyToAll } =
+        table.options.meta!;
+
+      return (
+        <div className="flex flex-col gap-2 pt-1">
+          <Input
+            type="number"
+            min={0}
+            step={0.01}
+            value={att.payRate === '' ? '' : att.payRate ?? 0}
+            onChange={(e) => {
+              let val = e.target.value;
+
+              // Block user from typing more than 2 decimal places
+              if (val.includes('.')) {
+                const parts = val.split('.');
+                if (parts[1].length > 2) {
+                  val = `${parts[0]}.${parts[1].slice(0, 2)}`;
+                }
+              }
+
+              handlePayRateChange(att._id, val === '' ? '' : Number(val));
+            }}
+            onBlur={(e) => {
+              if (e.target.value === '') {
+                handlePayRateChange(att._id, 0);
+              }
+            }}
+            className="h-8 w-full font-semibold"
+          />
+          {applyAllOption?.recordId === att._id && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleApplyToAll}
+              className="h-7 bg-theme px-2 text-[10px] text-white hover:bg-theme/90"
+            >
+              Apply to all
+            </Button>
+          )}
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'w-28 font-extrabold  text-black',
+      cellClassName: 'align-top'
+    }
+  }),
+  columnHelper.display({
+    id: 'total',
+    header: 'Total',
+    cell: ({ row: { original: att } }) => att.total.toFixed(2),
+    meta: {
+      headerClassName: 'text-right font-extrabold  text-black',
+      cellClassName: 'text-right font-bold text-gray-900'
+    }
+  })
+]);
 
 const ViewPayroll = () => {
   const { id, pid } = useParams();
@@ -710,171 +878,25 @@ const ViewPayroll = () => {
 
           {/* Table Section */}
           <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="border-b-2 border-gray-200">
-                  <TableHead className="font-extrabold  text-black">
-                    Shift Name
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Start Date
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Weekdays
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Start Time
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    End Date
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Weekdays
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    End Time
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Actual Hour
-                  </TableHead>
-                  <TableHead className="font-extrabold  text-black">
-                    Duration
-                  </TableHead>
-                  {payroll.isContract === false && (
-                    <>
-                      <TableHead className="w-28 font-extrabold  text-black">
-                        Pay Rate
-                      </TableHead>
-                      <TableHead className="text-right font-extrabold  text-black">
-                        Total
-                      </TableHead>
-                    </>
-                  )}
-                 
-                </TableRow>
-              </TableHeader>
-            <TableBody>
-                {processedData.records.length > 0 ? (
-                  processedData.records.map((att: any) => (
-                    <TableRow
-                      key={att._id}
-                      className="border-b border-gray-100 hover:bg-gray-50/50"
-                    >
-                      <TableCell>
-                        <div className="font-semibold text-gray-900">
-                          {att.shiftName}
-                        </div>
-                        <div className="text-xs font-medium text-gray-500">
-                          {att.isAL ? (
-                            <span className="italic text-gray-800"></span>
-                          ) : (
-                            `${att.rotaStartTime} - ${att.rotaEndTime} (${att.shiftScheduledStr})`
-                          )}
-                        </div>
-                        {att.isDifferentShiftDate && !att.isAL && (
-                          <span className="text-[10px] font-semibold text-orange-500">
-                            (Cross-day Shift)
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {att.startDateStr}
-                      </TableCell>
-                      
-                      <TableCell className="font-medium text-gray-800">
-                        {att.startWeekdayStr}
-                      </TableCell>
-
-                      <TableCell className="font-medium text-gray-800">
-                        {att.startTimeStr}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {att.endDateStr}
-                        {att.isDifferentWorkedDate && (
-                          <span className="ml-1 text-[10px] text-orange-500">
-                            *
-                          </span>
-                        )}
-                      </TableCell>
-
-                      <TableCell className="font-medium text-gray-800">
-                        {att.endWeekdayStr}
-                      </TableCell>
-
-                      <TableCell className="font-medium text-gray-800">
-                        {att.endTimeStr}
-                      </TableCell>
-                      <TableCell className="font-semibold text-gray-800">
-                        {att.actualHourStr}
-                      </TableCell>
-                      <TableCell className="font-semibold text-blue-600">
-                        {att.durationStr}
-                      </TableCell>
-
-                        {payroll.isContract === false && (
-                          <>
-                            <TableCell className="align-top">
-                              <div className="flex flex-col gap-2 pt-1">
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step={0.01}
-                                  value={att.payRate === '' ? '' : att.payRate ?? 0}
-                                  onChange={(e) => {
-                                    let val = e.target.value;
-
-                                    // Block user from typing more than 2 decimal places
-                                    if (val.includes('.')) {
-                                      const parts = val.split('.');
-                                      if (parts[1].length > 2) {
-                                        val = `${parts[0]}.${parts[1].slice(0, 2)}`;
-                                      }
-                                    }
-
-                                    handlePayRateChange(
-                                      att._id,
-                                      val === '' ? '' : Number(val)
-                                    );
-                                  }}
-                                  onBlur={(e) => {
-                                    if (e.target.value === '') {
-                                      handlePayRateChange(att._id, 0);
-                                    }
-                                  }}
-                                  className="h-8 w-full font-semibold"
-                                />
-                                {applyAllOption?.recordId === att._id && (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={handleApplyToAll}
-                                    className="h-7 bg-theme px-2 text-[10px] text-white hover:bg-theme/90"
-                                  >
-                                    Apply to all
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-gray-900">
-                              {att.total.toFixed(2)}
-                            </TableCell>
-                          </>
-                        )}
-                      
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={10} 
-                      className="h-24 text-center font-medium text-gray-500"
-                    >
-                      No attendance records found for this period.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={processedData.records}
+              meta={{ handlePayRateChange, applyAllOption, handleApplyToAll }}
+              getRowId={(att) => att._id}
+              rowClassName="border-b border-gray-100 hover:bg-gray-50/50"
+              headerRowClassName="border-b-2 border-gray-200"
+              placeholder={
+                processedData.records.length > 0 ? null : (
+                  <DataGridMessage className="h-24 text-center font-medium text-gray-500">
+                    No attendance records found for this period.
+                  </DataGridMessage>
+                )
+              }
+              columnVisibility={{
+                payRate: payroll.isContract === false,
+                total: payroll.isContract === false
+              }}
+            />
           </div>
         </div>
 

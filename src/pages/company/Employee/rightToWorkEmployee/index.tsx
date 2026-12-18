@@ -26,13 +26,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { useSelector } from 'react-redux';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  NEWEST_FIRST
+} from '@/components/shared/data-grid';
 import moment from '@/lib/moment-setup';
 
 interface HistoryEntry {
@@ -69,6 +66,35 @@ interface RTWData {
     };
   }[];
 }
+
+const columnHelper = createGridColumnHelper<HistoryEntry>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((entry) => entry.title, {
+    id: 'details',
+    header: 'Details',
+    meta: { headerClassName: 'text-left', cellClassName: 'text-gray-900' }
+  }),
+  columnHelper.display({
+    id: 'actionTaken',
+    header: 'Action Taken',
+    cell: ({ row: { original: entry } }) =>
+      typeof entry.updatedBy === 'object'
+        ? `${entry.updatedBy.firstName} ${entry.updatedBy.lastName}`
+        : entry.updatedBy,
+    meta: { headerClassName: 'text-left', cellClassName: 'text-gray-600' }
+  }),
+  columnHelper.accessor((entry) => new Date(entry.date), {
+    id: 'date',
+    header: 'Date',
+    cell: ({ row: { original: entry } }) =>
+      moment(entry.date).format('DD MMM YYYY'),
+    meta: {
+      headerClassName: 'text-right',
+      cellClassName: 'text-right text-gray-600'
+    }
+  })
+]);
 
 function RtwPage() {
   const { id } = useParams();
@@ -384,33 +410,13 @@ function RtwPage() {
         <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
           <h2 className="mb-4 text-xl font-semibold text-gray-900">History</h2>
           <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-left">Details</TableHead>
-                  <TableHead className="text-left">Action Taken</TableHead>
-                  <TableHead className="text-right">Date</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {history.slice() 
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((entry) => (
-                  <TableRow key={entry._id} className="hover:bg-gray-50">
-                    <TableCell className="text-gray-900">
-                      {entry.title}
-                    </TableCell>
-                    <TableCell className="text-gray-600">
-                      {typeof entry.updatedBy === 'object'
-                        ? `${entry.updatedBy.firstName} ${entry.updatedBy.lastName}`
-                        : entry.updatedBy}
-                    </TableCell>
-                    <TableCell className="text-right text-gray-600">
-                      {moment(entry.date).format('DD MMM YYYY')}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={history}
+              initialSorting={NEWEST_FIRST}
+              getRowId={(entry) => entry._id}
+              rowClassName="hover:bg-gray-50"
+            />
           </div>
         </div>
       </div>

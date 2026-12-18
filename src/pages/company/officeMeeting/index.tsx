@@ -11,13 +11,10 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -78,6 +75,81 @@ interface MeetingRecord {
   nextMeetingDate: string;
 }
 
+interface TableMeta {
+  navigate: any;
+  handleDeleteMeeting: (meetingId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<MeetingRecord, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((meeting) => meeting.title, {
+    id: 'meetingTitle',
+    header: 'Meeting Title',
+    meta: { sortKey: 'title', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((meeting) => meeting.employeeId?.[0]?.name || meeting.employeeId?.[0]?.firstName, {
+    id: 'employees',
+    header: 'Employees',
+    cell: ({ row: { original: meeting } }) =>
+      meeting.employeeId
+        ?.map((emp) => emp.name || `${emp.firstName}`)
+        .join(', ') || 'N/A',
+    meta: { sortKey: 'employeeId.name,employeeId.firstName', cellClassName: 'max-w-[300px] truncate' }
+  }),
+  columnHelper.accessor((meeting) => meeting.nextMeetingDate, {
+    id: 'nextMeetingDate',
+    meta: { sortKey: 'nextMeetingDate' },
+    header: 'Next Meeting Date',
+    cell: ({ row: { original: meeting } }) =>
+      meeting.nextMeetingDate
+        ? moment.utc(meeting.nextMeetingDate).format('DD MMM, YYYY')
+        : 'N/A'
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: meeting }, table }) => {
+      const { navigate, handleDeleteMeeting } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center gap-2 justify-end">
+          <Button size="sm" onClick={() => navigate(`${meeting._id}`)}>
+            View Details
+          </Button>
+
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" size="sm">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action cannot be undone. This will permanently delete
+                  this meeting and remove its data from our servers.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-red-500 hover:bg-red-600 text-white"
+                  onClick={() => handleDeleteMeeting(meeting._id)}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function OfficeMeetingPage() {
   const { id } = useParams(); // companyId
   const navigate = useNavigate();
@@ -95,6 +167,12 @@ export default function OfficeMeetingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 
   // Dialog States
@@ -123,6 +201,7 @@ export default function OfficeMeetingPage() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -150,8 +229,8 @@ export default function OfficeMeetingPage() {
   };
 
   useEffect(() => {
-    fetchMeetings(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchMeetings(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   useEffect(() => {
     if (dialogOpen) {
@@ -372,70 +451,13 @@ export default function OfficeMeetingPage() {
             No meetings found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Meeting Title</TableHead>
-                <TableHead>Employees</TableHead>
-                <TableHead>Next Meeting Date</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {meetings.map((meeting) => (
-                <TableRow key={meeting._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {meeting.title}
-                  </TableCell>
-                  <TableCell className="max-w-[300px] truncate">
-                    {meeting.employeeId
-                      ?.map((emp) => emp.name || `${emp.firstName}`)
-                      .join(', ') || 'N/A'}
-                  </TableCell>
-                  <TableCell>
-                    {meeting.nextMeetingDate
-                      ? moment.utc(meeting.nextMeetingDate).format('DD MMM, YYYY')
-                      : 'N/A'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className='flex flex-row items-center gap-2 justify-end'>
-                      <Button
-                        size="sm"
-                        onClick={() => navigate(`${meeting._id}`)}
-                      >
-                        View Details
-                      </Button>
-                      
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="destructive" size="sm">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This action cannot be undone. This will permanently delete this meeting and remove its data from our servers.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-red-500 hover:bg-red-600 text-white"
-                              onClick={() => handleDeleteMeeting(meeting._id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={meetings}
+            serverSort={serverSort}
+            meta={{ navigate, handleDeleteMeeting }}
+            getRowId={(meeting) => meeting._id}
+          />
         )}
 
         {totalPages > 1 && (

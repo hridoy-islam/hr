@@ -30,13 +30,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,6 +56,126 @@ interface TDocument {
   createdAt?: string;
   updatedAt?: string;
 }
+
+interface TableMeta {
+  handleViewDocument: (url: string) => void;
+  handleOpenEdit: (doc: TDocument) => void;
+  initiateDelete: (docId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<TDocument, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((doc) => doc.documentTitle, {
+    id: 'documentTitle',
+    header: 'Document Title',
+    cell: ({ row: { original: doc } }) => (
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
+          <FileText className="h-4 w-4 text-blue-600" />
+        </div>
+        <div>
+          <span className="font-medium text-gray-900">{doc.documentTitle}</span>
+        </div>
+      </div>
+    ),
+    meta: { headerClassName: 'w-[25%] font-semibold text-gray-900' }
+  }),
+  columnHelper.accessor((doc) => doc.note, {
+    id: 'note',
+    header: 'Note',
+    cell: ({ row: { original: doc } }) =>
+      doc.note ? (
+        <span className="line-clamp-2">{doc.note}</span>
+      ) : (
+        <span className="">—</span>
+      ),
+    meta: {
+      headerClassName: 'w-[20%] font-semibold text-gray-900',
+      cellClassName: 'text-sm '
+    }
+  }),
+  columnHelper.accessor((doc) => doc.createdAt, {
+    id: 'uploadedAt',
+    header: 'Uploaded At',
+    cell: ({ row: { original: doc } }) =>
+      doc.createdAt ? moment(doc.createdAt).format('DD MMM, YYYY') : '-',
+    meta: {
+      headerClassName: 'w-[15%] font-semibold text-gray-900',
+      cellClassName: 'text-sm '
+    }
+  }),
+  columnHelper.display({
+    id: 'documents',
+    header: 'Documents',
+    cell: ({ row: { original: doc }, table }) => {
+      const { handleViewDocument } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <div className="flex flex-col items-end gap-2 ">
+            {doc.documentUrl &&
+              doc.documentUrl.length > 0 &&
+              doc.documentUrl.map((url, idx) => {
+                let fileName =
+                  url.split('/').pop()?.split('?')[0] || `Document ${idx + 1}`;
+                fileName = fileName.replace(/^\d+-/, '');
+                return (
+                  <button
+                    key={idx}
+                    onClick={() => handleViewDocument(url)}
+                    title={`View ${fileName}`}
+                    className=" text-xs text-theme  hover:underline"
+                  >
+                    <span className="truncate">{fileName}</span>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'w-[35%]  font-semibold text-gray-900 text-right',
+      cellClassName: 'text-right'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: doc }, table }) => {
+      const { handleOpenEdit, initiateDelete } = table.options.meta!;
+
+      return (
+        <div className="flex gap-2 justify-end">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => handleOpenEdit(doc)}
+            title="Edit"
+            type="button"
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+
+          <Button
+            size="icon"
+            onClick={() => initiateDelete(doc._id)}
+            title="Delete"
+            variant="destructive"
+            type="button"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold text-gray-900',
+      cellClassName: 'text-right'
+    }
+  })
+]);
 
 export default function ServiceUserDocumentTab() {
   const { sid } = useParams();
@@ -796,106 +912,14 @@ const confirmDelete = async () => {
             </p>
           </div>
         ) : (
-          <Table>
-            <TableHeader className="bg-gray-50">
-              <TableRow>
-                <TableHead className="w-[25%] font-semibold text-gray-900">
-                  Document Title
-                </TableHead>
-                <TableHead className="w-[20%] font-semibold text-gray-900">
-                  Note
-                </TableHead>
-                <TableHead className="w-[15%] font-semibold text-gray-900">
-                  Uploaded At
-                </TableHead>
-                <TableHead className="w-[35%]  font-semibold text-gray-900 text-right">
-                  Documents
-                </TableHead>
-                <TableHead className="text-right font-semibold text-gray-900">
-                  Actions
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {documents.map((doc) => {
-                return (
-                  <TableRow key={doc._id} className="hover:bg-gray-50">
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
-                          <FileText className="h-4 w-4 text-blue-600" />
-                        </div>
-                        <div>
-                          <span className="font-medium text-gray-900">
-                            {doc.documentTitle}
-                          </span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm ">
-                      {doc.note ? (
-                        <span className="line-clamp-2">{doc.note}</span>
-                      ) : (
-                        <span className="">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm ">
-                      {doc.createdAt
-                        ? moment(doc.createdAt).format('DD MMM, YYYY')
-                        : '-'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex flex-row items-center justify-end gap-2">
-                        <div className="flex flex-col items-end gap-2 ">
-                          {doc.documentUrl &&
-                            doc.documentUrl.length > 0 &&
-                            doc.documentUrl.map((url, idx) => {
-                              let fileName =
-                                url.split('/').pop()?.split('?')[0] ||
-                                `Document ${idx + 1}`;
-                              fileName = fileName.replace(/^\d+-/, '');
-                              return (
-                                <button
-                                  key={idx}
-                                  onClick={() => handleViewDocument(url)}
-                                  title={`View ${fileName}`}
-                                  className=" text-xs text-theme  hover:underline"
-                                >
-                                  <span className="truncate">{fileName}</span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex gap-2 justify-end">
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          onClick={() => handleOpenEdit(doc)}
-                          title="Edit"
-                          type="button"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-
-                        <Button
-                          size="icon"
-                          onClick={() => initiateDelete(doc._id)}
-                          title="Delete"
-                          variant="destructive"
-                          type="button"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={documents}
+            meta={{ handleViewDocument, handleOpenEdit, initiateDelete }}
+            getRowId={(doc) => doc._id}
+            rowClassName="hover:bg-gray-50"
+            headerClassName="bg-gray-50"
+          />
         )}
       </div>
 

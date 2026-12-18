@@ -10,13 +10,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import { Badge } from '@/components/ui/badge';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
 import axiosInstance from '@/lib/axios';
@@ -51,6 +48,80 @@ interface ComplianceRow {
   // Status calculated on-the-fly
   status?: 'missing' | 'expired' | 'expiring-soon' | 'active';
 }
+
+interface TableMeta {
+  formatDate: (dateString: string | null) => string;
+  getStatusBadge: any;
+  getComplianceStatus: (
+    dateString: string | null
+  ) => 'missing' | 'expired' | 'expiring-soon' | 'active';
+}
+
+const columnHelper = createGridColumnHelper<ComplianceRow, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((emp) => `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    header: 'Employee',
+    cell: ({ row: { original: emp } }) => (
+      <>
+        <p className="font-medium text-gray-900">
+          {emp.firstName} {emp.lastName}
+        </p>
+        <p className="text-sm text-gray-500">{emp.email}</p>
+      </>
+    )
+  }),
+  columnHelper.accessor((emp) => emp.disclosureNumber, {
+    id: 'disclosureNumber',
+    header: 'Disclosure Number',
+    cell: ({ row: { original: emp } }) => emp.disclosureNumber || '-',
+    meta: { cellClassName: 'font-mono text-xs text-gray-600' }
+  }),
+  columnHelper.accessor((emp) => emp.dateOfIssue, {
+    id: 'issueDate',
+    header: 'Issue Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(emp.dateOfIssue);
+    },
+    meta: { cellClassName: 'font-medium text-gray-600' }
+  }),
+  columnHelper.accessor((emp) => emp.dbsExpiry, {
+    id: 'expiryDate',
+    header: 'Expiry Date',
+    cell: ({ row: { original: emp }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(emp.dbsExpiry);
+    },
+    meta: { cellClassName: 'font-medium' }
+  }),
+  columnHelper.accessor((emp) => emp.dbsExpiry, {
+    id: 'status',
+    header: 'Status',
+    cell: ({ row: { original: emp }, table }) => {
+      const { getStatusBadge, getComplianceStatus } = table.options.meta!;
+      const status = getComplianceStatus(emp.dbsExpiry);
+      return getStatusBadge(status);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: () => (
+      <Button
+        size="sm"
+        // onClick={(e) => handleUpdateClick(e, emp, status)}
+        className="bg-theme text-white hover:bg-theme/90"
+      >
+        Update
+      </Button>
+    ),
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const DbsExpiryPage = () => {
   const navigate = useNavigate();
@@ -358,68 +429,22 @@ const DbsExpiryPage = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-gray-50">
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Disclosure Number</TableHead>
-                    <TableHead>Issue Date</TableHead>
-                    <TableHead>Expiry Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {employees.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={6}
-                        className="py-8 text-center text-gray-500"
-                      >
-                        No non-compliant employees found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    employees.map((emp) => {
-                      const status = getComplianceStatus(emp.dbsExpiry);
-
-                      return (
-                        <TableRow
-                          key={emp._id}
-                          className="cursor-pointer transition-colors hover:bg-gray-50"
-                          onClick={() => handleEmployeeClick(emp._id)}
-                        >
-                          <TableCell>
-                            <p className="font-medium text-gray-900">
-                              {emp.firstName} {emp.lastName}
-                            </p>
-                            <p className="text-sm text-gray-500">{emp.email}</p>
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-gray-600">
-                            {emp.disclosureNumber || '-'}
-                          </TableCell>
-                          <TableCell className="font-medium text-gray-600">
-                            {formatDate(emp.dateOfIssue)}
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {formatDate(emp.dbsExpiry)}
-                          </TableCell>
-                          <TableCell>{getStatusBadge(status)}</TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              // onClick={(e) => handleUpdateClick(e, emp, status)}
-                              className="bg-theme text-white hover:bg-theme/90"
-                            >
-                              Update
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={employees}
+                meta={{ formatDate, getStatusBadge, getComplianceStatus }}
+                getRowId={(emp) => emp._id}
+                rowClassName="cursor-pointer transition-colors hover:bg-gray-50"
+                rowProps={(emp) => ({ onClick: () => handleEmployeeClick(emp._id) })}
+                headerRowClassName="bg-gray-50"
+                placeholder={
+                  employees.length === 0 ? (
+                    <DataGridMessage className="py-8 text-center text-gray-500">
+                      No non-compliant employees found.
+                    </DataGridMessage>
+                  ) : null
+                }
+              />
             </div>
           )}
         </div>

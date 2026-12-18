@@ -22,13 +22,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import {
   AlertDialog,
@@ -47,6 +45,199 @@ import { BlinkingDots } from '@/components/shared/blinking-dots';
 
 const datePickerClass =
   "flex h-8 w-[110px] rounded-md border border-input bg-transparent px-2 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+
+interface TableMeta {
+  handleLogChange: (index: number, field: string, value: string) => void;
+  displayDate: (d: string) => string;
+  editingIndex: number | null;
+  handleTimeBlur: (index: number, field: string, value: string) => void;
+  displayTime: (t: string) => string;
+  calculateLogDuration: (log: any) => string;
+  handleCancelEdit: () => void;
+  isSaving: boolean;
+  setLogToDelete: React.Dispatch<React.SetStateAction<number | null>>;
+  handleSaveRow: () => Promise<void>;
+  handleEditClick: (index: number) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.display({
+    id: 'startDate',
+    header: 'Start Date',
+    cell: ({ row: { original: log, index }, table }) => {
+      const { handleLogChange, displayDate, editingIndex } =
+        table.options.meta!;
+      const isEditing = editingIndex === index;
+      return isEditing ? (
+        <div className="relative">
+          <DatePicker
+            selected={log.clockInDate ? moment(log.clockInDate).toDate() : null}
+            onChange={(date: Date) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              handleLogChange(index, 'clockInDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="Start Date"
+            portalId="root"
+          />
+        </div>
+      ) : (
+        <span className="font-medium text-sm">
+          {displayDate(log.clockInDate)}
+        </span>
+      );
+    },
+    meta: { headerClassName: 'w-[15%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.display({
+    id: 'startTime',
+    header: 'Start Time',
+    cell: ({ row: { original: log, index }, table }) => {
+      const { handleLogChange, handleTimeBlur, displayTime, editingIndex } =
+        table.options.meta!;
+      const isEditing = editingIndex === index;
+      return isEditing ? (
+        <Input
+          value={log.clockIn || ''}
+          onChange={(e) => handleLogChange(index, 'clockIn', e.target.value)}
+          onBlur={(e) => handleTimeBlur(index, 'clockIn', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-xs"
+          maxLength={5}
+        />
+      ) : (
+        <span>{displayTime(log.clockIn)}</span>
+      );
+    },
+    meta: { headerClassName: 'w-[15%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.display({
+    id: 'endDate',
+    header: 'End Date',
+    cell: ({ row: { original: log, index }, table }) => {
+      const { handleLogChange, displayDate, editingIndex } =
+        table.options.meta!;
+      const isEditing = editingIndex === index;
+      return isEditing ? (
+        <div className="relative">
+          <DatePicker
+            selected={
+              log.clockOutDate ? moment(log.clockOutDate).toDate() : null
+            }
+            onChange={(date: Date) => {
+              const val = date ? moment(date).format('YYYY-MM-DD') : '';
+              handleLogChange(index, 'clockOutDate', val);
+            }}
+            dateFormat="dd-MM-yyyy"
+            className={datePickerClass}
+            placeholderText="End Date"
+            portalId="root"
+          />
+        </div>
+      ) : (
+        <span className="font-medium text-sm">
+          {displayDate(log.clockOutDate)}
+        </span>
+      );
+    },
+    meta: { headerClassName: 'w-[15%]', cellClassName: 'text-sm' }
+  }),
+  columnHelper.display({
+    id: 'endTime',
+    header: 'End Time',
+    cell: ({ row: { original: log, index }, table }) => {
+      const { handleLogChange, handleTimeBlur, displayTime, editingIndex } =
+        table.options.meta!;
+      const isEditing = editingIndex === index;
+      return isEditing ? (
+        <Input
+          value={log.clockOut || ''}
+          onChange={(e) => handleLogChange(index, 'clockOut', e.target.value)}
+          onBlur={(e) => handleTimeBlur(index, 'clockOut', e.target.value)}
+          placeholder="HH:mm"
+          className="h-8 w-20 font-mono text-xs"
+          maxLength={5}
+        />
+      ) : (
+        <span>{displayTime(log.clockOut)}</span>
+      );
+    },
+    meta: { headerClassName: 'w-[15%]', cellClassName: 'font-mono text-sm' }
+  }),
+  columnHelper.display({
+    id: 'duration',
+    header: 'Duration',
+    cell: ({ row: { original: log }, table }) => {
+      const { calculateLogDuration } = table.options.meta!;
+
+      return calculateLogDuration(log);
+    },
+    meta: { headerClassName: 'w-[15%]', cellClassName: 'font-medium' }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { index }, table }) => {
+      const {
+        handleCancelEdit,
+        isSaving,
+        setLogToDelete,
+        handleSaveRow,
+        handleEditClick,
+        editingIndex
+      } = table.options.meta!;
+      const isEditing = editingIndex === index;
+      return isEditing ? (
+        <div className="flex justify-end items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCancelEdit}
+            disabled={isSaving}
+          >
+            Cancel
+          </Button>
+          {/* Triggers the Shadcn Dialog */}
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => setLogToDelete(index)}
+            disabled={isSaving}
+          >
+            Delete{' '}
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleSaveRow}
+            disabled={isSaving}
+            className="h-8 bg-blue-600 hover:bg-blue-700"
+          >
+            {isSaving ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-1" />
+            ) : (
+              <Save className="h-4 w-4 mr-1" />
+            )}
+            Save
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => handleEditClick(index)}
+          disabled={editingIndex !== null}
+          className="h-8"
+        >
+          <Edit className="mr-2 h-3.5 w-3.5" /> Reconcile
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'w-[25%] text-right', cellClassName: 'text-right' }
+  })
+]);
 
 const AttendanceDetails = () => {
   const { aid } = useParams<{ aid: string }>();
@@ -417,160 +608,56 @@ const calculateLogDuration = (log: any) => {
 
           {/* Logs Table Section */}
           <div className="rounded-md border border-gray-200 mt-6 overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[15%]">Start Date</TableHead>
-                  <TableHead className="w-[15%]">Start Time</TableHead>
-                  <TableHead className="w-[15%]">End Date</TableHead>
-                  <TableHead className="w-[15%]">End Time</TableHead>
-                  <TableHead className="w-[15%]">Duration</TableHead>
-                  <TableHead className="w-[25%] text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {editedLogs.length > 0 ? (
-                  editedLogs.map((log: any, index: number) => {
-                    const isEditing = editingIndex === index;
-                    const hasError = isEditing && editError;
-                    
-                    return (
-                      <React.Fragment key={log._id || index}>
-                        <TableRow className={hasError ? "bg-red-50/40 hover:bg-red-50/60 transition-colors" : ""}>
-                          {/* Start Date */}
-                          <TableCell className="text-sm">
-                            {isEditing ? (
-                              <div className="relative">
-                                <DatePicker
-                                  selected={log.clockInDate ? moment(log.clockInDate).toDate() : null}
-                                  onChange={(date: Date) => {
-                                    const val = date ? moment(date).format('YYYY-MM-DD') : '';
-                                    handleLogChange(index, 'clockInDate', val);
-                                  }}
-                                  dateFormat="dd-MM-yyyy"
-                                  className={datePickerClass}
-                                  placeholderText="Start Date"
-                                  portalId="root"
-                                />
-                              </div>
-                            ) : (
-                              <span className="font-medium text-sm">
-                                {displayDate(log.clockInDate)}
-                              </span>
-                            )}
-                          </TableCell>
-
-                          {/* Start Time */}
-                          <TableCell className="font-mono text-sm">
-                            {isEditing ? (
-                              <Input
-                                value={log.clockIn || ''}
-                                onChange={(e) => handleLogChange(index, 'clockIn', e.target.value)}
-                                onBlur={(e) => handleTimeBlur(index, 'clockIn', e.target.value)}
-                                placeholder="HH:mm"
-                                className="h-8 w-20 font-mono text-xs"
-                                maxLength={5}
-                              />
-                            ) : (
-                              <span>{displayTime(log.clockIn)}</span>
-                            )}
-                          </TableCell>
-
-                          {/* End Date */}
-                          <TableCell className="text-sm">
-                            {isEditing ? (
-                              <div className="relative">
-                                <DatePicker
-                                  selected={log.clockOutDate ? moment(log.clockOutDate).toDate() : null}
-                                  onChange={(date: Date) => {
-                                    const val = date ? moment(date).format('YYYY-MM-DD') : '';
-                                    handleLogChange(index, 'clockOutDate', val);
-                                  }}
-                                  dateFormat="dd-MM-yyyy"
-                                  className={datePickerClass}
-                                  placeholderText="End Date"
-                                  portalId="root"
-                                />
-                              </div>
-                            ) : (
-                              <span className="font-medium text-sm">
-                                {displayDate(log.clockOutDate)}
-                              </span>
-                            )}
-                          </TableCell>
-
-                          {/* End Time */}
-                          <TableCell className="font-mono text-sm">
-                            {isEditing ? (
-                              <Input
-                                value={log.clockOut || ''}
-                                onChange={(e) => handleLogChange(index, 'clockOut', e.target.value)}
-                                onBlur={(e) => handleTimeBlur(index, 'clockOut', e.target.value)}
-                                placeholder="HH:mm"
-                                className="h-8 w-20 font-mono text-xs"
-                                maxLength={5}
-                              />
-                            ) : (
-                              <span>{displayTime(log.clockOut)}</span>
-                            )}
-                          </TableCell>
-
-                          {/* Duration */}
-                          <TableCell className="font-medium">
-                            {calculateLogDuration(log)}
-                          </TableCell>
-
-                          {/* Actions */}
-                          <TableCell className="text-right">
-                            {isEditing ? (
-                              <div className="flex justify-end items-center gap-2">
-                                <Button variant="outline" size="sm" onClick={handleCancelEdit} disabled={isSaving}>
-                                  Cancel
-                                </Button>
-                                {/* Triggers the Shadcn Dialog */}
-                                <Button 
-                                  variant="destructive" 
-                                  size="sm" 
-                                  onClick={() => setLogToDelete(index)} 
-                                  disabled={isSaving} 
-                                >
-Delete                                </Button>
-                                <Button size="sm" onClick={handleSaveRow} disabled={isSaving} className="h-8 bg-blue-600 hover:bg-blue-700">
-                                  {isSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Save className="h-4 w-4 mr-1" />}
-                                  Save
-                                </Button>
-                              </div>
-                            ) : (
-                              <Button variant="outline" size="sm" onClick={() => handleEditClick(index)} disabled={editingIndex !== null} className="h-8">
-                                <Edit className="mr-2 h-3.5 w-3.5" /> Reconcile
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                        
-                        {/* Inline Row Error Highlighting */}
-                        {hasError && (
-                          <TableRow className="bg-red-50 border-t-0 hover:bg-red-50">
-                            <TableCell colSpan={6} className="py-2 px-4 border-t-0">
-                              <div className="flex items-center text-sm font-medium text-red-600">
-                                <AlertCircle className="h-4 w-4 mr-2" />
-                                {editError}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </React.Fragment>
-                    );
-                  })
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center text-gray-800">
-                      No punch records found for this shift.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={editedLogs}
+              meta={{
+                handleLogChange,
+                displayDate,
+                editingIndex,
+                handleTimeBlur,
+                displayTime,
+                calculateLogDuration,
+                handleCancelEdit,
+                isSaving,
+                setLogToDelete,
+                handleSaveRow,
+                handleEditClick
+              }}
+              getRowId={(log, index) => log._id || index}
+              rowProps={(log, index) => {
+                const isEditing = editingIndex === index;
+                const hasError = isEditing && editError;
+                return {
+                  className: hasError
+                    ? 'bg-red-50/40 hover:bg-red-50/60 transition-colors'
+                    : ''
+                };
+              }}
+              placeholder={
+                editedLogs.length > 0 ? null : (
+                  <DataGridMessage className="h-24 text-center text-gray-800">
+                    No punch records found for this shift.
+                  </DataGridMessage>
+                )
+              }
+              renderAfterRow={(log, index) => {
+                const isEditing = editingIndex === index;
+                const hasError = isEditing && editError;
+                return (
+                  hasError && (
+                    <TableRow className="bg-red-50 border-t-0 hover:bg-red-50">
+                      <TableCell colSpan={6} className="py-2 px-4 border-t-0">
+                        <div className="flex items-center text-sm font-medium text-red-600">
+                          <AlertCircle className="h-4 w-4 mr-2" />
+                          {editError}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                );
+              }}
+            />
             
             {/* Add Punch Button */}
             <div className="p-3 border-t border-gray-100 bg-gray-50/30 flex justify-center">

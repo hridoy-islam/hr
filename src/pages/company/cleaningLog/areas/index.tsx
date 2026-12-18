@@ -16,13 +16,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -62,6 +58,42 @@ const areaSchema = z.object({
   }),
   roomNumber: z.string().trim().optional()
 });
+
+interface TableMeta {
+  renderActions: any;
+}
+
+const columnHelper = createGridColumnHelper<CleaningArea, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((area) => area.areaName, {
+    id: 'areaName',
+    header: 'Area Name',
+    meta: {
+      headerClassName: 'font-semibold text-black',
+      cellClassName: 'font-medium text-black'
+    }
+  }),
+  columnHelper.accessor((area) => area.roomNumber, {
+    id: 'roomNo',
+    header: 'Room No.',
+    cell: ({ row: { original: area } }) => area.roomNumber || '-',
+    meta: {
+      headerClassName: 'font-semibold text-black',
+      cellClassName: 'text-black'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: area }, table }) => {
+      const { renderActions } = table.options.meta!;
+
+      return renderActions(area);
+    },
+    meta: { headerClassName: 'text-right font-semibold text-black' }
+  })
+]);
 
 export default function CleaningAreaPage() {
   const { id } = useParams(); // companyId
@@ -234,28 +266,13 @@ export default function CleaningAreaPage() {
           <>
             {/* Table from md up */}
             <div className="hidden md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="font-semibold text-black">Area Name</TableHead>
-                    <TableHead className="font-semibold text-black">Room No.</TableHead>
-                    <TableHead className="text-right font-semibold text-black">
-                      Actions
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {list.map((area) => (
-                    <TableRow key={area._id}>
-                      <TableCell className="font-medium text-black">
-                        {area.areaName}
-                      </TableCell>
-                      <TableCell className="text-black">{area.roomNumber || '-'}</TableCell>
-                      <TableCell>{renderActions(area)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataGrid
+                columns={columns}
+                data={list}
+                meta={{ renderActions }}
+                getRowId={(area) => area._id}
+                headerRowClassName="hover:bg-transparent"
+              />
             </div>
 
             {/* Cards on phones */}

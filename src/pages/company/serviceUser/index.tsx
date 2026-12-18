@@ -2,13 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Users, Pen, Plus, Trash2, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -24,6 +21,102 @@ import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ServiceUserDialog } from './Components/ServiceUserDialog';
 
+interface TableMeta {
+  navigate: any;
+  handleEdit: (user: any) => void;
+  handleDeleteClick: (userId: string) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((user) => user.name, {
+    id: 'name',
+    header: 'Name',
+    meta: {
+      sortKey: 'name',
+      cellClassName:
+        'cursor-pointer font-medium text-gray-900 hover:text-theme',
+      cellProps: ({ row: { original: user }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${user._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((user) => user.room, {
+    id: 'room',
+    header: 'Room',
+    meta: {
+      sortKey: 'room',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: user }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${user._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((user) => user.phone, {
+    id: 'phone',
+    header: 'Phone',
+    cell: ({ row: { original: user } }) => user.phone || '-',
+    meta: {
+      sortKey: 'phone',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: user }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${user._id}`) };
+      }
+    }
+  }),
+  columnHelper.accessor((user) => user.email, {
+    id: 'email',
+    header: 'Email',
+    cell: ({ row: { original: user } }) => user.email || '-',
+    meta: {
+      sortKey: 'email',
+      cellClassName: 'cursor-pointer',
+      cellProps: ({ row: { original: user }, table }) => {
+        const { navigate } = table.options.meta!;
+
+        return { onClick: () => navigate(`${user._id}`) };
+      }
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: user }, table }) => {
+      const { navigate, handleEdit, handleDeleteClick } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button
+            size="icon"
+            onClick={() => navigate(`${user._id}`)}
+            variant={'outline'}
+          >
+            <Eye className="h-4 w-4" />
+          </Button>
+          <Button size="icon" onClick={() => handleEdit(user)}>
+            <Pen className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="destructive"
+            size="icon"
+            onClick={() => handleDeleteClick(user._id)}
+          >
+            <Trash2 className="h-4 w-4 text-white" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function ServiceUserPage() {
   const [serviceUsers, setServiceUsers] = useState<any[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -37,6 +130,12 @@ export default function ServiceUserPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(500);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const navigate = useNavigate();
   const { id } = useParams(); // Acts as the companyId
@@ -48,6 +147,7 @@ export default function ServiceUserPage() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -63,8 +163,8 @@ export default function ServiceUserPage() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -195,71 +295,16 @@ export default function ServiceUserPage() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Room</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {serviceUsers.map((user) => (
-                <TableRow key={user._id}>
-                  <TableCell
-                    className="cursor-pointer font-medium text-gray-900 hover:text-theme"
-                    onClick={() => navigate(`${user._id}`)}
-                  >
-                    {user.name}
-                  </TableCell>
-                  <TableCell
-                    className="cursor-pointer"
-                    onClick={() => navigate(`${user._id}`)}
-                  >
-                    {user.room}
-                  </TableCell>
-                  <TableCell
-                    className="cursor-pointer"
-                    onClick={() => navigate(`${user._id}`)}
-                  >
-                    {user.phone || '-'}
-                  </TableCell>
-                  <TableCell
-                    className="cursor-pointer"
-                    onClick={() => navigate(`${user._id}`)}
-                  >
-                    {user.email || '-'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button
-                        size="icon"
-                        onClick={() => navigate(`${user._id}`)}
-                        variant={'outline'}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                      <Button size="icon" onClick={() => handleEdit(user)}>
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        size="icon"
-                        onClick={() => handleDeleteClick(user._id)}
-                      >
-                        <Trash2 className="h-4 w-4 text-white" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={serviceUsers}
+            serverSort={serverSort}
+            meta={{ navigate, handleEdit, handleDeleteClick }}
+            getRowId={(user) => user._id}
+          />
         )}
 
-        {serviceUsers.length > entriesPerPage && (
+        {totalPages > 1 && (
           <DynamicPagination
             pageSize={entriesPerPage}
             setPageSize={setEntriesPerPage}

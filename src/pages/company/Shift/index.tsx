@@ -13,13 +13,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Switch } from '@/components/ui/switch';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -29,6 +26,66 @@ import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 
+interface TableMeta {
+  navigate: any;
+  setShiftToDelete: React.Dispatch<React.SetStateAction<string | null>>;
+  setOpenDeleteDialog: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((shift) => shift.name, {
+    id: 'shiftName',
+    meta: { sortKey: 'name' },
+    header: 'Shift Name'
+  }),
+  columnHelper.accessor((shift) => shift.startTime, {
+    id: 'startTime',
+    meta: { sortKey: 'startTime' },
+    header: 'Start Time'
+  }),
+  columnHelper.accessor((shift) => shift.endTime, {
+    id: 'endTime',
+    meta: { sortKey: 'endTime' },
+    header: 'End Time'
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: shift }, table }) => {
+      const { navigate, setShiftToDelete, setOpenDeleteDialog } =
+        table.options.meta!;
+
+      return (
+        <>
+          <Button
+            variant="ghost"
+            className="h-8 w-8 bg-theme p-0 text-primary hover:bg-theme/90"
+            onClick={() => navigate(`edit-shift/${shift._id}`)}
+          >
+            <Pen className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            className="h-8 w-8 bg-red-600 p-0 text-white hover:bg-red-600/90"
+            onClick={() => {
+              setShiftToDelete(shift._id);
+              setOpenDeleteDialog(true);
+            }}
+          >
+            <Trash className="h-4 w-4" />
+          </Button>
+        </>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right',
+      cellClassName: 'space-x-2 text-right'
+    }
+  })
+]);
+
 export default function Shift() {
   const [shifts, setShifts] = useState<any>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -36,6 +93,12 @@ export default function Shift() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [shiftToDelete, setShiftToDelete] = useState<string | null>(null);
@@ -52,6 +115,7 @@ const user = useSelector((state: any) => state.auth.user);
         params: {
           page,
           limit: entriesPerPage,
+          sort,
            companyId:id,
           ...(searchTerm ? { searchTerm } : {})
         }
@@ -108,8 +172,8 @@ const user = useSelector((state: any) => state.auth.user);
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(1, entriesPerPage, searchTerm);
@@ -164,48 +228,15 @@ const user = useSelector((state: any) => state.auth.user);
           </div>
         ) : (
           <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Shift Name</TableHead>
-                  <TableHead>Start Time</TableHead>
-                  <TableHead>End Time</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shifts.map((shift: any) => (
-                  <TableRow key={shift._id}>
-                    <TableCell>{shift.name}</TableCell>
-                    <TableCell>{shift.startTime}</TableCell>
-                    <TableCell>{shift.endTime}</TableCell>
-                    <TableCell className="space-x-2 text-right">
-                      <Button
-                        variant="ghost"
-                        className="h-8 w-8 bg-theme p-0 text-primary hover:bg-theme/90"
-                        onClick={() =>
-                          navigate(`edit-shift/${shift._id}`)
-                        }
-                      >
-                        <Pen className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        className="h-8 w-8 bg-red-600 p-0 text-white hover:bg-red-600/90"
-                        onClick={() => {
-                          setShiftToDelete(shift._id);
-                          setOpenDeleteDialog(true);
-                        }}
-                      >
-                        <Trash className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <DataGrid
+              columns={columns}
+              data={shifts}
+              serverSort={serverSort}
+              meta={{ navigate, setShiftToDelete, setOpenDeleteDialog }}
+              getRowId={(shift) => shift._id}
+            />
 
-            {shifts.length > 60 && (
+            {totalPages > 1 && (
               <>
                 <DynamicPagination
                   pageSize={entriesPerPage}

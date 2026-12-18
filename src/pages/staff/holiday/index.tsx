@@ -12,13 +12,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage
+} from '@/components/shared/data-grid';
 import {
   Sheet,
   SheetContent,
@@ -122,6 +119,92 @@ const leaveTypeOptions = [
   { value: 'family', label: 'Family Leave' }
 ];
 
+// ─── Table ────────────────────────────────────────────────────────────────────
+
+interface LeaveRow {
+  id: number;
+  status: string;
+  startDate: string;
+  endDate: string;
+  title: string;
+  reason?: string;
+  holidayType?: string;
+  hours: string;
+  holidayYear: string;
+}
+
+const getStatusBadge = (status: string) => {
+  switch (status) {
+    case 'Approved':
+      return (
+        <Badge variant="default" className="bg-green-100 text-green-800">
+          Approved
+        </Badge>
+      );
+    case 'Pending':
+      return (
+        <Badge variant="default" className="bg-yellow-100 text-yellow-800">
+          Pending
+        </Badge>
+      );
+    case 'Rejected':
+      return (
+        <Badge variant="destructive" className="bg-red-100 text-red-800">
+          Rejected
+        </Badge>
+      );
+    default:
+      return <Badge variant="destructive">{status}</Badge>;
+  }
+};
+
+const formatDate = (dateString: string) => {
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
+const columnHelper = createGridColumnHelper<LeaveRow>();
+
+// Module scope on purpose: new columns on each render would remount every cell
+const columns = columnHelper.columns([
+  columnHelper.accessor('status', {
+    header: 'Status',
+    cell: ({ getValue }) => getStatusBadge(getValue())
+  }),
+  columnHelper.accessor('holidayType', {
+    header: 'Holiday Type',
+    cell: ({ getValue }) => {
+      const type = getValue();
+      return type ? type.charAt(0).toUpperCase() + type.slice(1) : '-';
+    }
+  }),
+  columnHelper.accessor('startDate', {
+    header: 'Start Date',
+    cell: ({ getValue }) => formatDate(getValue())
+  }),
+  columnHelper.accessor('endDate', {
+    header: 'End Date',
+    cell: ({ getValue }) => formatDate(getValue())
+  }),
+  columnHelper.accessor('reason', {
+    header: 'Reason',
+    cell: ({ getValue }) => getValue() || '-',
+    meta: {
+      headerClassName: 'w-[30%]',
+      cellClassName: 'w-[30%] whitespace-pre-wrap font-medium'
+    }
+  }),
+  columnHelper.accessor('hours', {
+    header: 'Hours',
+    meta: { headerClassName: 'w-[10%]' }
+  })
+]);
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const HolidayPage: React.FC = () => {
@@ -161,7 +244,7 @@ const HolidayPage: React.FC = () => {
   const { toast } = useToast();
   const { id: companyId, eid } = useParams();
   const user = useSelector((state: any) => state.auth?.user) || null;
-  const [holidays, setHolidays] = useState<any[]>([]);
+  const [holidays, setHolidays] = useState<LeaveRow[]>([]);
 
   // Aligning state exactly with DB schema and adding hoursPerDay
   const [leaveAllowance, setLeaveAllowance] = useState({
@@ -631,41 +714,6 @@ const HolidayPage: React.FC = () => {
   const formatHours = (hours: number): string => {
     if (!hours) return '0 h';
     return `${hours.toFixed(1)} h`;
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'Approved':
-        return (
-          <Badge variant="default" className="bg-green-100 text-green-800">
-            Approved
-          </Badge>
-        );
-      case 'Pending':
-        return (
-          <Badge variant="default" className="bg-yellow-100 text-yellow-800">
-            Pending
-          </Badge>
-        );
-      case 'Rejected':
-        return (
-          <Badge variant="destructive" className="bg-red-100 text-red-800">
-            Rejected
-          </Badge>
-        );
-      default:
-        return <Badge variant="destructive">{status}</Badge>;
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
-    });
   };
 
   const generateHolidayYears = (backward = 20, forward = 50) => {
@@ -1244,54 +1292,19 @@ const HolidayPage: React.FC = () => {
                   </div>
 
                   <div className="overflow-x-auto w-full">
-                    <Table className="min-w-[600px]">
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Holiday Type</TableHead>
-                          <TableHead>Start Date</TableHead>
-                          <TableHead>End Date</TableHead>
-                          <TableHead className="w-[30%]">Reason</TableHead>
-                          <TableHead className="w-[10%]">Hours</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {holidays.length > 0 ? (
-                          holidays.map((holiday, index) => (
-                            <TableRow
-                              key={`${holiday.startDate}-${holiday.title}-${index}`}
-                            >
-                              <TableCell>
-                                {getStatusBadge(holiday.status)}
-                              </TableCell>
-                              <TableCell>
-                                {holiday.holidayType.charAt(0).toUpperCase() +
-                                  holiday.holidayType.slice(1) || '-'}
-                              </TableCell>
-                              <TableCell>
-                                {formatDate(holiday.startDate)}
-                              </TableCell>
-                              <TableCell>
-                                {formatDate(holiday.endDate)}
-                              </TableCell>
-                              <TableCell className="w-[30%] whitespace-pre-wrap font-medium">
-                                {holiday?.reason || '-'}
-                              </TableCell>
-                              <TableCell>{holiday.hours}</TableCell>
-                            </TableRow>
-                          ))
-                        ) : (
-                          <TableRow>
-                            <TableCell
-                              colSpan={6}
-                              className="text-center text-gray-500"
-                            >
-                              No leave requests found for {selectedYear}.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
+                    <DataGrid
+                      columns={columns}
+                      data={holidays}
+                      getRowId={(holiday) => holiday.id}
+                      className="min-w-[600px]"
+                      placeholder={
+                        holidays.length === 0 ? (
+                          <DataGridMessage className="text-center text-gray-500">
+                            No leave requests found for {selectedYear}.
+                          </DataGridMessage>
+                        ) : null
+                      }
+                    />
                   </div>
                 </div>
               </CardContent>

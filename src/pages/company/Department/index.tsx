@@ -1,14 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Building, Pen, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import axiosInstance from '@/lib/axios';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
@@ -17,6 +14,49 @@ import { DynamicPagination } from '@/components/shared/DynamicPagination';
 import { DepartmentDialog } from './Components/departmentDialog';
 import { useSelector } from 'react-redux';
 import { useParams } from 'react-router-dom';
+
+const parentIdOf = (dept: any) =>
+  dept.parentDepartmentId?._id || dept.parentDepartmentId;
+
+interface TableMeta {
+  handleEdit: (dept: any) => void;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((dept) => dept.departmentName, {
+    id: 'departmentName',
+    meta: { sortKey: 'departmentName' },
+    header: 'Department Name',
+    cell: ({ getValue, row }) =>
+      row.depth === 0 ? (
+        <span className="font-medium text-gray-900">{getValue()}</span>
+      ) : (
+        <span
+          className="flex items-center gap-2"
+          style={{ marginLeft: `${row.depth * 1.5}rem` }}
+        >
+          └─ {getValue()}
+        </span>
+      )
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: dept }, table }) => {
+      const { handleEdit } = table.options.meta!;
+      return (
+        <div className="flex flex-row items-center justify-end gap-4">
+          <Button size="icon" onClick={() => handleEdit(dept)}>
+            <Pen className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
 
 export default function Department() {
   const [department, setDepartment] = useState<any[]>([]);
@@ -27,6 +67,12 @@ export default function Department() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(500);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 
   const user = useSelector((state: any) => state.auth.user);
@@ -39,6 +85,7 @@ export default function Department() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -52,19 +99,16 @@ export default function Department() {
     }
   };
 
-  const displayRoots = department.filter((dept) => {
-    const parentId = dept.parentDepartmentId?._id || dept.parentDepartmentId;
-    // If it has no parent, it's a root.
-    if (!parentId) return true;
-    
-    // If it has a parent, check if that parent exists in the current 'department' array
-    const parentInResults = department.some(
-      (d) => d._id === parentId
-    );
-    
-    // If the parent is NOT in the results, show this child as a top-level item
-    return !parentInResults;
-  });
+  // Roots, plus children whose parent is not in the current results
+  const displayRoots = useMemo(
+    () =>
+      department.filter((dept) => {
+        const parentId = parentIdOf(dept);
+        return !parentId || !department.some((d) => d._id === parentId);
+      }),
+    [department]
+  );
+
 
   const handleSubmit = async (data: any) => {
     try {
@@ -109,8 +153,8 @@ export default function Department() {
   };
 
   useEffect(() => {
-    fetchData(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchData(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleSearch = () => {
     fetchData(currentPage, entriesPerPage, searchTerm);
@@ -164,63 +208,16 @@ export default function Department() {
             No records found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Department Name</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {displayRoots.map((rootDept) => (
-                <React.Fragment key={rootDept._id}>
-                  {/* Parent Row */}
-                  <TableRow>
-                    <TableCell className="font-medium text-gray-900">
-                      {rootDept.departmentName}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex flex-row items-center justify-end gap-4">
-                        <Button
-                          size="icon"
-                          onClick={() => handleEdit(rootDept)}
-                        >
-                          <Pen className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-
-                  {/* Child Rows (Rendered immediately after their parent) */}
-                  {department
-                    .filter(
-                      (childDept) =>
-                        childDept.parentDepartmentId?._id === rootDept._id ||
-                        childDept.parentDepartmentId === rootDept._id
-                    )
-                    .map((childDept) => (
-                      <TableRow key={childDept._id}>
-                        <TableCell className="">
-                          <span className="ml-6 flex items-center gap-2">
-                            └─ {childDept.departmentName}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-row items-center justify-end gap-4">
-                            <Button
-                              size="icon"
-                              onClick={() => handleEdit(childDept)}
-                            >
-                              <Pen className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                </React.Fragment>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={displayRoots}
+            serverSort={serverSort}
+            meta={{ handleEdit }}
+            getRowId={(dept) => dept._id}
+            getSubRows={(dept) =>
+              department.filter((child) => parentIdOf(child) === dept._id)
+            }
+          />
         )}
 
         {totalPages > 1 && (

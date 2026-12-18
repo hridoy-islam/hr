@@ -21,6 +21,10 @@ import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import { useToast } from '@/components/ui/use-toast';
 import { BlinkingDots } from '@/components/shared/blinking-dots';
+import {
+  createGridColumnHelper,
+  DataGrid
+} from '@/components/shared/data-grid';
 import Select from 'react-select';
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -159,6 +163,111 @@ const getSafeMomentFromDate = (date: Date | null) => {
 };
 
 // Main Component
+const getEmployeeName = (leave: Leave): string => {
+  if (typeof leave.userId === 'object' && leave.userId !== null) {
+    const u = leave.userId;
+    if (u.firstName || u.lastName) {
+      return `${u.firstName || ''} ${u.lastName || ''}`.trim();
+    }
+    if (u.name) return u.name;
+  }
+  return 'Employee';
+};
+
+type CalendarMeta = { onSelectLeave: (leave: Leave) => void };
+// The calendar is one row whose cells hold the leaves of each day
+type CalendarRow = { leavesPerDay: Leave[][] };
+
+const columnHelper = createGridColumnHelper<CalendarRow, CalendarMeta>();
+
+const buildCalendarColumns = (days: moment.Moment[]) =>
+  columnHelper.columns(
+    days.map((day, dayIndex) => {
+      const isToday = day.isSame(moment(), 'day');
+      const isWeekend = day.day() === 0 || day.day() === 6;
+      return columnHelper.accessor((row) => row.leavesPerDay[dayIndex], {
+        id: day.format('YYYY-MM-DD'),
+        enableSorting: false,
+        header: () => (
+          <div className="flex flex-col items-center gap-1">
+            <div
+              className={`text-[10px] font-bold uppercase ${isToday ? 'text-theme' : 'text-slate-800'}`}
+            >
+              {day.format('ddd')}
+            </div>
+            <div
+              className={`text-[13px] font-black ${
+                isToday
+                  ? 'flex h-6 w-6 items-center justify-center rounded-full bg-theme text-white shadow-sm'
+                  : 'text-slate-700'
+              }`}
+            >
+              {day.format('D')}
+            </div>
+          </div>
+        ),
+        cell: ({ getValue, table }) => {
+          const dayLeaves = getValue();
+          const { onSelectLeave } = table.options.meta!;
+          return (
+            <div className="flex min-h-[40px] w-full flex-col gap-1">
+              {dayLeaves.map((leave, lIdx) => {
+                const theme = getLeaveTheme(leave.holidayType);
+                const status = (leave.status || '').toLowerCase();
+                const statusBadgeClass =
+                  status === 'pending'
+                    ? 'bg-red-500 text-white'
+                    : status === 'approved'
+                      ? 'bg-blue-500 text-white'
+                      : 'bg-slate-400 text-white';
+
+                const employeeName = getEmployeeName(leave);
+
+                return (
+                  <div
+                    key={leave._id || lIdx}
+                    onClick={() => onSelectLeave(leave)}
+                    className={`flex min-h-[45px] w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border ${theme.border} ${theme.bg} px-2 py-1.5 shadow-sm transition-all duration-200 hover:opacity-80`}
+                  >
+                    <div className="mb-1 flex items-center justify-start gap-2">
+                      <div
+                        className={`flex items-center gap-1 ${theme.text} truncate`}
+                      >
+                        <span className="shrink-0 text-xs">{theme.icon}</span>
+                        <span className="truncate text-[11px] font-semibold uppercase tracking-wide">
+                          {leaveTypeOptions.find(
+                            (item) => item.value === leave.holidayType
+                          )?.label || leave.holidayType}
+                        </span>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider ${statusBadgeClass}`}
+                      >
+                        {leave.status || 'N/A'}
+                      </span>
+                    </div>
+
+                    <div className="pb-1 text-xs font-bold">
+                      <h1>{employeeName}</h1>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        },
+        meta: {
+          headerClassName: `w-[200px] min-w-[200px] max-w-[200px] border-x border-b border-slate-200 py-2.5 text-center ${
+            isToday ? 'bg-theme/5' : isWeekend ? 'bg-slate-50/70' : 'bg-white'
+          }`,
+          cellClassName: `min-w-[200px] border-x border-slate-200 p-1 align-top transition-colors hover:bg-slate-100/40 ${
+            isWeekend ? 'bg-slate-50/70' : ''
+          }`
+        }
+      });
+    })
+  );
+
 export default function CompanyLeaveCalendarPage() {
   const { id: companyId } = useParams();
   const [currentDate, setCurrentDate] = useState(moment());
@@ -283,6 +392,9 @@ export default function CompanyLeaveCalendarPage() {
     });
   }, [leaves, daysArray]);
 
+  const columns = useMemo(() => buildCalendarColumns(daysArray), [daysArray]);
+  const calendarRows = useMemo(() => [{ leavesPerDay }], [leavesPerDay]);
+
   const prevMonth = () => setCurrentDate((d) => d.clone().subtract(1, 'month'));
   const nextMonth = () => setCurrentDate((d) => d.clone().add(1, 'month'));
 
@@ -375,17 +487,6 @@ export default function CompanyLeaveCalendarPage() {
     }
   };
 
-  const getEmployeeName = (leave: Leave): string => {
-    if (typeof leave.userId === 'object' && leave.userId !== null) {
-      const u = leave.userId;
-      if (u.firstName || u.lastName) {
-        return `${u.firstName || ''} ${u.lastName || ''}`.trim();
-      }
-      if (u.name) return u.name;
-    }
-    return 'Employee';
-  };
-
   return (
     <div className="flex h-full w-full max-w-[100vw] flex-col overflow-hidden bg-slate-50 p-4 text-black">
       <style>{`
@@ -445,7 +546,10 @@ export default function CompanyLeaveCalendarPage() {
                   className="flex items-center gap-2 px-2 py-1 text-xs font-semibold text-theme hover:text-blue-900"
                 >
                   <CalendarRange className="h-4 w-4" />
-                  {getSafeMomentFromDate(appliedStart).isSame(getSafeMomentFromDate(appliedEnd), 'day')
+                  {getSafeMomentFromDate(appliedStart).isSame(
+                    getSafeMomentFromDate(appliedEnd),
+                    'day'
+                  )
                     ? getSafeMomentFromDate(appliedStart).format('DD MMM YYYY')
                     : `${getSafeMomentFromDate(appliedStart).format('DD MMM')} - ${getSafeMomentFromDate(appliedEnd).format('DD MMM YYYY')}`}
                 </button>
@@ -592,111 +696,15 @@ export default function CompanyLeaveCalendarPage() {
             className="custom-scrollbar hide-x-scrollbar w-full flex-1 overflow-auto bg-white"
             onScroll={handleTableScroll}
           >
-            <table className="h-full w-full border-collapse text-left">
-              <thead className="sticky top-0 z-40 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
-                <tr>
-                  {daysArray.map((day) => {
-                    const isToday = day.isSame(moment(), 'day');
-                    const isWeekend = day.day() === 0 || day.day() === 6;
-                    return (
-                      <th
-                        key={day.format('D')}
-                        className={`w-[200px] min-w-[200px] max-w-[200px] border-x border-b border-slate-200 py-2.5 text-center ${
-                          isToday
-                            ? 'bg-theme/5'
-                            : isWeekend
-                              ? 'bg-slate-50/70'
-                              : 'bg-white'
-                        }`}
-                      >
-                        <div className="flex flex-col items-center gap-1">
-                          <div
-                            className={`text-[10px] font-bold uppercase ${isToday ? 'text-theme' : 'text-slate-800'}`}
-                          >
-                            {day.format('ddd')}
-                          </div>
-                          <div
-                            className={`text-[13px] font-black ${
-                              isToday
-                                ? 'flex h-6 w-6 items-center justify-center rounded-full bg-theme text-white shadow-sm'
-                                : 'text-slate-700'
-                            }`}
-                          >
-                            {day.format('D')}
-                          </div>
-                        </div>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-
-              <tbody>
-                <tr className="h-full">
-                  {daysArray.map((day, idx) => {
-                    const isWeekend = day.day() === 0 || day.day() === 6;
-                    const dayLeaves = leavesPerDay[idx];
-
-                    return (
-                      <td
-                        key={idx}
-                        className={`min-w-[200px] border-x border-slate-200 p-1 align-top transition-colors hover:bg-slate-100/40 ${
-                          isWeekend ? 'bg-slate-50/70' : ''
-                        }`}
-                      >
-                        <div className="flex min-h-[40px] w-full flex-col gap-1">
-                          {dayLeaves.map((leave, lIdx) => {
-                            const theme = getLeaveTheme(leave.holidayType);
-                            const status = (leave.status || '').toLowerCase();
-                            const statusBadgeClass =
-                              status === 'pending'
-                                ? 'bg-red-500 text-white'
-                                : status === 'approved'
-                                  ? 'bg-blue-500 text-white'
-                                  : 'bg-slate-400 text-white';
-
-                            const employeeName = getEmployeeName(leave);
-
-                            return (
-                              <div
-                                key={leave._id || lIdx}
-                                onClick={() => setSelectedLeave(leave)}
-                                className={`flex min-h-[45px] w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border ${theme.border} ${theme.bg} px-2 py-1.5 shadow-sm transition-all duration-200 hover:opacity-80`}
-                              >
-                                <div className="mb-1 flex items-center justify-start gap-2">
-                                  <div
-                                    className={`flex items-center gap-1 ${theme.text} truncate`}
-                                  >
-                                    <span className="shrink-0 text-xs">
-                                      {theme.icon}
-                                    </span>
-                                    <span className="truncate text-[11px] font-semibold uppercase tracking-wide">
-                                      {leaveTypeOptions.find(
-                                        (item) =>
-                                          item.value === leave.holidayType
-                                      )?.label || leave.holidayType}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider ${statusBadgeClass}`}
-                                  >
-                                    {leave.status || 'N/A'}
-                                  </span>
-                                </div>
-
-                                <div className="pb-1 text-xs font-bold">
-                                  <h1>{employeeName}</h1>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
-              </tbody>
-            </table>
+            <DataGrid
+              unstyled
+              columns={columns}
+              data={calendarRows}
+              meta={{ onSelectLeave: setSelectedLeave }}
+              className="h-full w-full border-collapse text-left"
+              headerClassName="sticky top-0 z-40 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+              rowClassName="h-full"
+            />
           </div>
         </div>
       )}

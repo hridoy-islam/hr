@@ -10,13 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   Dialog,
   DialogContent,
@@ -90,6 +87,88 @@ interface PolicyRecord {
   updatedBy: string;
 }
 
+interface TableMeta {
+  getStatusBadge: any;
+  navigate: any;
+  handleDeletePolicy: (policyId: string) => Promise<void>;
+}
+
+const columnHelper = createGridColumnHelper<PolicyRecord, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((policy) => policy.title, {
+    id: 'policyTitle',
+    header: 'Policy Title',
+    meta: { sortKey: 'title', cellClassName: 'font-medium text-gray-900' }
+  }),
+  columnHelper.accessor((policy) => policy.startDate, {
+    id: 'startDate',
+    meta: { sortKey: 'startDate' },
+    header: 'Start Date',
+    cell: ({ row: { original: policy } }) =>
+      policy.startDate ? moment(policy.startDate).format('DD MMM, YYYY') : '-'
+  }),
+  columnHelper.accessor((policy) => policy.expiryDate, {
+    id: 'expiryDate',
+    meta: { sortKey: 'expiryDate' },
+    header: 'Expiry Date',
+    cell: ({ row: { original: policy } }) =>
+      policy.expiryDate ? moment(policy.expiryDate).format('DD MMM, YYYY') : '-'
+  }),
+  columnHelper.accessor((policy) => policy.expiryDate, {
+    id: 'status',
+    meta: { sortKey: 'expiryDate' },
+    header: 'Status',
+    cell: ({ row: { original: policy }, table }) => {
+      const { getStatusBadge } = table.options.meta!;
+
+      return getStatusBadge(policy.expiryDate);
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: policy }, table }) => {
+      const { navigate, handleDeletePolicy } = table.options.meta!;
+
+      return (
+        <div className="flex flex-row items-center justify-end gap-2">
+          <Button size="sm" onClick={() => navigate(`${policy._id}`)}>
+            View Details
+          </Button>
+
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" size="sm">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action cannot be undone. This will permanently delete
+                  this policy and remove its data from our servers.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-red-500 text-white hover:bg-red-600"
+                  onClick={() => handleDeletePolicy(policy._id)}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 export default function CompanyPolicyPage() {
   const { id } = useParams(); // companyId
   const navigate = useNavigate();
@@ -107,6 +186,12 @@ export default function CompanyPolicyPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const [searchTerm, setSearchTerm] = useState('');
 
   // Dialog States
@@ -190,6 +275,7 @@ export default function CompanyPolicyPage() {
         params: {
           page,
           limit,
+          sort,
           companyId: id,
           ...(search ? { searchTerm: search } : {})
         }
@@ -205,8 +291,8 @@ export default function CompanyPolicyPage() {
   };
 
   useEffect(() => {
-    fetchPolicies(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage]);
+    fetchPolicies(currentPage, entriesPerPage, searchTerm);
+  }, [currentPage, entriesPerPage, sort]);
 
   useEffect(() => {
     if (dialogOpen) {
@@ -408,78 +494,13 @@ export default function CompanyPolicyPage() {
             No policies found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Policy Title</TableHead>
-                <TableHead>Start Date</TableHead>
-                <TableHead>Expiry Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {policies.map((policy) => (
-                <TableRow key={policy._id}>
-                  <TableCell className="font-medium text-gray-900">
-                    {policy.title}
-                  </TableCell>
-                  <TableCell>
-                    {policy.startDate
-                      ? moment(policy.startDate).format('DD MMM, YYYY')
-                      : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {policy.expiryDate
-                      ? moment(policy.expiryDate).format('DD MMM, YYYY')
-                      : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {getStatusBadge(policy.expiryDate)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-row items-center justify-end gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => navigate(`${policy._id}`)}
-                      >
-                        View Details
-                      </Button>
-
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="destructive" size="sm">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>
-                              Are you absolutely sure?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This action cannot be undone. This will
-                              permanently delete this policy and remove its data
-                              from our servers.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-red-500 text-white hover:bg-red-600"
-                              onClick={() => handleDeletePolicy(policy._id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataGrid
+            columns={columns}
+            data={policies}
+            serverSort={serverSort}
+            meta={{ getStatusBadge, navigate, handleDeletePolicy }}
+            getRowId={(policy) => policy._id}
+          />
         )}
 
         {totalPages > 1 && (

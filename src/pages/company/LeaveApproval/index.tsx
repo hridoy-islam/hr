@@ -3,13 +3,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  useServerSort
+} from '@/components/shared/data-grid';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Users,
@@ -207,6 +205,131 @@ const getCurrentHolidayYear = () => {
   return `${year}-${year + 1}`;
 };
 
+interface TableMeta {
+  LeaveTooltipContent: any;
+  formatDate: (dateString: string) => string;
+  getStatusBadgeClass: (
+    status: string
+  ) =>
+    | 'bg-green-500 text-white hover:bg-green-500'
+    | 'bg-red-500 text-white hover:bg-red-500'
+    | 'bg-yellow-500 text-white hover:bg-yellow-500';
+  navigate: any;
+}
+
+const columnHelper = createGridColumnHelper<LeaveRequest, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((request) => `${request.userId?.firstName ?? ''} ${request.userId?.lastName ?? ''}`.trim(), {
+    id: 'employee',
+    meta: { sortKey: 'userId.firstName,userId.lastName' },
+    header: 'Employee',
+    cell: ({ row: { original: request }, table }) => {
+      const { LeaveTooltipContent } = table.options.meta!;
+
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className="flex cursor-pointer items-center gap-3">
+              <Avatar className="h-8 w-8">
+                <AvatarImage
+                  src={request.userId?.image || '/placeholder.png'}
+                  alt={request.userId?.name || 'User Avatar'}
+                />
+                <AvatarFallback className="text-xs font-medium uppercase text-slate-700">
+                  {request.userId?.name?.substring(0, 2) || 'U'}
+                </AvatarFallback>
+              </Avatar>
+              <span className="font-medium">
+                {request.userId?.firstName} {request.userId?.lastName}
+              </span>
+              <Info className="h-4 w-4 text-gray-400" />
+            </div>
+          </TooltipTrigger>
+          <TooltipContent side="right" className="max-w-xs p-3">
+            <LeaveTooltipContent request={request} />
+          </TooltipContent>
+        </Tooltip>
+      );
+    }
+  }),
+  columnHelper.accessor((request) => request.holidayType, {
+    id: 'leaveType',
+    meta: { sortKey: 'holidayType' },
+    header: 'Leave Type'
+  }),
+  columnHelper.accessor((request) => request.startDate, {
+    id: 'fromDate',
+    header: 'From Date',
+    cell: ({ row: { original: request }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(request.startDate);
+    },
+    meta: { sortKey: 'startDate', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((request) => request.endDate, {
+    id: 'toDate',
+    header: 'To Date',
+    cell: ({ row: { original: request }, table }) => {
+      const { formatDate } = table.options.meta!;
+
+      return formatDate(request.endDate);
+    },
+    meta: { sortKey: 'endDate', cellClassName: 'text-sm' }
+  }),
+  columnHelper.accessor((request) => request.totalHours, {
+    id: 'duration',
+    meta: { sortKey: 'totalHours' },
+    header: 'Duration',
+    cell: ({ row: { original: request } }) => (
+      <>
+        {request.totalDays}d ({request.totalHours}h)
+      </>
+    )
+  }),
+  columnHelper.accessor((request) => request.reason, {
+    id: 'reason',
+    header: 'Reason',
+    meta: { sortKey: 'reason', cellClassName: 'max-w-xs truncate text-sm' }
+  }),
+  columnHelper.accessor((request) => request.status, {
+    id: 'status',
+    meta: { sortKey: 'status' },
+    header: 'Status',
+    cell: ({ row: { original: request }, table }) => {
+      const { getStatusBadgeClass } = table.options.meta!;
+
+      return (
+        <Badge className={getStatusBadgeClass(request.status)}>
+          {request.status}
+        </Badge>
+      );
+    }
+  }),
+  columnHelper.display({
+    id: 'action',
+    header: 'Action',
+    cell: ({ row: { original: request }, table }) => {
+      const { navigate } = table.options.meta!;
+
+      return (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            // The row already opens the details page
+            e.stopPropagation();
+            navigate(request._id);
+          }}
+        >
+          Check
+        </Button>
+      );
+    },
+    meta: { headerClassName: 'text-right', cellClassName: 'text-right' }
+  })
+]);
+
 // --- COMPONENTS ---
 const CompanyLeaveApprovalPage: React.FC = () => {
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
@@ -263,6 +386,12 @@ const CompanyLeaveApprovalPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(100);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
   const navigate = useNavigate();
   const user = useSelector((state: any) => state.auth?.user) || null;
 
@@ -486,6 +615,7 @@ const CompanyLeaveApprovalPage: React.FC = () => {
         companyId: companyId,
         page: currentPage,
         limit: entriesPerPage,
+        sort,
         status: status?.value || undefined,
         userId: employee?.value || undefined,
         fromDate: from
@@ -511,7 +641,7 @@ const CompanyLeaveApprovalPage: React.FC = () => {
 
   useEffect(() => {
     fetchLeaveRequests();
-  }, [currentPage, entriesPerPage, companyId]);
+  }, [currentPage, entriesPerPage, sort, companyId]);
 
   const handleSearch = () => {
     setCurrentPage(1);
@@ -1485,106 +1615,22 @@ const CompanyLeaveApprovalPage: React.FC = () => {
             ) : (
               <>
                 <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Employee</TableHead>
-                        <TableHead>Leave Type</TableHead>
-                        <TableHead>From Date</TableHead>
-                        <TableHead>To Date</TableHead>
-                        <TableHead>Duration</TableHead>
-                        <TableHead>Reason</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {leaves.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={8} className="py-8 text-center">
-                            No leave requests found.
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        leaves.map((request) => (
-                          <TableRow
-                            key={request._id}
-                            onClick={() => navigate(request._id)}
-                            className="cursor-pointer hover:bg-gray-50"
-                          >
-                            <TableCell>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <div className="flex cursor-pointer items-center gap-3">
-                                    <Avatar className="h-8 w-8">
-                                      <AvatarImage
-                                        src={
-                                          request.userId?.image ||
-                                          '/placeholder.png'
-                                        }
-                                        alt={
-                                          request.userId?.name || 'User Avatar'
-                                        }
-                                      />
-                                      <AvatarFallback className="text-xs font-medium uppercase text-slate-700">
-                                        {request.userId?.name?.substring(
-                                          0,
-                                          2
-                                        ) || 'U'}
-                                      </AvatarFallback>
-                                    </Avatar>
-                                    <span className="font-medium">
-                                      {request.userId?.firstName}{' '}
-                                      {request.userId?.lastName}
-                                    </span>
-                                    <Info className="h-4 w-4 text-gray-400" />
-                                  </div>
-                                </TooltipTrigger>
-                                <TooltipContent
-                                  side="right"
-                                  className="max-w-xs p-3"
-                                >
-                                  <LeaveTooltipContent request={request} />
-                                </TooltipContent>
-                              </Tooltip>
-                            </TableCell>
-                            <TableCell>{request.holidayType}</TableCell>
-                            <TableCell className="text-sm">
-                              {formatDate(request.startDate)}
-                            </TableCell>
-                            <TableCell className="text-sm">
-                              {formatDate(request.endDate)}
-                            </TableCell>
-                            <TableCell>
-                              {request.totalDays}d ({request.totalHours}h)
-                            </TableCell>
-                            <TableCell className="max-w-xs truncate text-sm">
-                              {request.reason}
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                className={getStatusBadgeClass(request.status)}
-                              >
-                                {request.status}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Button
-                                size="sm"
-                                onClick={(e) => {
-                                  // The row already opens the details page
-                                  e.stopPropagation();
-                                  navigate(request._id);
-                                }}
-                              >
-                                Check
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
+                  <DataGrid
+                    columns={columns}
+                    data={leaves}
+                    serverSort={serverSort}
+                    meta={{ LeaveTooltipContent, formatDate, getStatusBadgeClass, navigate }}
+                    getRowId={(request) => request._id}
+                    rowClassName="cursor-pointer hover:bg-gray-50"
+                    rowProps={(request) => ({ onClick: () => navigate(request._id) })}
+                    placeholder={
+                      leaves.length === 0 ? (
+                        <DataGridMessage className="py-8 text-center">
+                          No leave requests found.
+                        </DataGridMessage>
+                      ) : null
+                    }
+                  />
 
                   {totalPages > 1 && (
                     <DynamicPagination

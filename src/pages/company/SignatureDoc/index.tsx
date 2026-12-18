@@ -15,13 +15,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+  createGridColumnHelper,
+  DataGrid,
+  DataGridMessage,
+  useServerSort
+} from '@/components/shared/data-grid';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,6 +52,106 @@ const getInitials = (firstName?: string, lastName?: string) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MAIN COMPONENT
+
+interface TableMeta {
+  navigate: any;
+  setDeleteIds: React.Dispatch<React.SetStateAction<string[] | null>>;
+}
+
+const columnHelper = createGridColumnHelper<Record<string, any>, TableMeta>();
+
+const columns = columnHelper.columns([
+  columnHelper.accessor((group) => group.content, {
+    id: 'title',
+    header: 'Title',
+    cell: ({ row: { original: group } }) => (
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+          <FileText className="h-5 w-5" />
+        </div>
+        <div className="font-medium text-gray-900">{group.content}</div>
+      </div>
+    ),
+    meta: { sortKey: 'content', headerClassName: 'font-semibold' }
+  }),
+  columnHelper.accessor((group) => group.docs.map((d) => `${d.employeeId?.firstName ?? ''} ${d.employeeId?.lastName ?? ''}`.trim()).join(', '), {
+    id: 'recipients',
+    header: 'Recipients',
+    cell: ({ row: { original: group } }) => {
+      const employeeNames = group.docs
+        .map((d) =>
+          `${d.employeeId?.firstName || ''} ${d.employeeId?.lastName || ''}`.trim()
+        )
+        .filter(Boolean)
+        .join(', ');
+      return employeeNames || 'N/A';
+    },
+    meta: {
+      headerClassName: 'font-semibold',
+      cellClassName: 'max-w-[250px]  text-sm font-medium text-gray-900',
+      cellProps: ({ row: { original: group } }) => {
+        const employeeNames = group.docs
+          .map((d) =>
+            `${d.employeeId?.firstName || ''} ${d.employeeId?.lastName || ''}`.trim()
+          )
+          .filter(Boolean)
+          .join(', ');
+        return { title: employeeNames };
+      }
+    }
+  }),
+  columnHelper.accessor((group) => group.docs[0]?.createdAt, {
+    id: 'dateOfSending',
+    header: 'Date Of Sending',
+    cell: ({ row: { original: group } }) => {
+      const representativeDoc = group.docs[0];
+      return moment(representativeDoc.createdAt).format('MMM DD, YYYY');
+    },
+    meta: {
+      sortKey: 'createdAt',
+      headerClassName: 'font-semibold',
+      cellClassName: 'text-sm text-gray-800'
+    }
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    cell: ({ row: { original: group }, table }) => {
+      const { navigate, setDeleteIds } = table.options.meta!;
+
+      return (
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            onClick={() => {
+              const docIds = group.docs.map((d) => d._id).join(',');
+              const encodedContent = encodeURIComponent(group.content);
+              navigate(`details?ids=${docIds}&content=${encodedContent}`);
+            }}
+          >
+            <Eye className="mr-1 h-4 w-4" /> Check Progress
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              // Map through group.docs to collect all IDs in this group
+              const idsToDelete = group.docs.map((d) => d._id);
+              setDeleteIds(idsToDelete);
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      );
+    },
+    meta: {
+      headerClassName: 'text-right font-semibold',
+      cellClassName: 'text-right'
+    }
+  })
+]);
+
 // ─────────────────────────────────────────────────────────────────────────────
 export default function SignatureDoc() {
   const { toast } = useToast();
@@ -73,13 +171,20 @@ export default function SignatureDoc() {
   const [currentPage, setCurrentPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
   const [totalPages, setTotalPages] = useState(1);
+  const { sort, serverSort } = useServerSort({
+    columns,
+    currentPage,
+    totalPages,
+    setCurrentPage
+  });
 
   const fetchDocuments = async () => {
     try {
       const params: any = {
         page: currentPage,
         limit: entriesPerPage,
-        companyId: companyId
+        companyId: companyId,
+        ...(sort && { sort })
       };
 
      
@@ -111,7 +216,7 @@ export default function SignatureDoc() {
   useEffect(() => {
     fetchDocuments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, entriesPerPage]);
+  }, [currentPage, entriesPerPage, sort]);
 
   const handleDelete = async () => {
     if (!deleteIds || deleteIds.length === 0) return;
@@ -267,112 +372,22 @@ export default function SignatureDoc() {
       </div>
 
       <div className="">
-        <Table>
-          <TableHeader>
-            <TableRow className="">
-              <TableHead className="font-semibold">Title</TableHead>
-              <TableHead className="font-semibold">Recipients</TableHead>
-              <TableHead className="font-semibold">Date Of Sending</TableHead>
-              <TableHead className="text-right font-semibold">
-                Actions
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groupedDocs.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="h-32 text-center text-gray-800"
-                >
-                  No documents found for this filter.
-                </TableCell>
-              </TableRow>
-            ) : (
-              groupedDocs.map((group, groupIndex) => {
-                // Combine employee names
-                const employeeNames = group.docs
-                  .map((d) =>
-                    `${d.employeeId?.firstName || ''} ${d.employeeId?.lastName || ''}`.trim()
-                  )
-                  .filter(Boolean)
-                  .join(', ');
-
-                // Combine approver names
-                const approverNames = group.approvers
-                  .map((a: any) => {
-                    const user = a.userId || a;
-                    return `${user.firstName || ''} ${user.lastName || ''}`.trim();
-                  })
-                  .filter(Boolean)
-                  .join(', ');
-
-                const representativeDoc = group.docs[0];
-
-                return (
-                  <TableRow key={`group-${groupIndex}`}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                          <FileText className="h-5 w-5" />
-                        </div>
-                        <div className="font-medium text-gray-900">
-                          {group.content}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      className="max-w-[250px]  text-sm font-medium text-gray-900"
-                      title={employeeNames}
-                    >
-                      {employeeNames || 'N/A'}
-                    </TableCell>
-
-                    <TableCell className="text-sm text-gray-800">
-                      {moment(representativeDoc.createdAt).format(
-                        'MMM DD, YYYY'
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            const docIds = group.docs
-                              .map((d) => d._id)
-                              .join(',');
-                            const encodedContent = encodeURIComponent(
-                              group.content
-                            );
-                            navigate(
-                              `details?ids=${docIds}&content=${encodedContent}`
-                            );
-                          }}
-                        >
-                          <Eye className="mr-1 h-4 w-4" /> Check Progress
-                        </Button>
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => {
-                            // Map through group.docs to collect all IDs in this group
-                            const idsToDelete = group.docs.map((d) => d._id);
-                            setDeleteIds(idsToDelete);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <DataGrid
+          columns={columns}
+          data={groupedDocs}
+          serverSort={serverSort}
+          meta={{ navigate, setDeleteIds }}
+          placeholder={
+            groupedDocs.length === 0 ? (
+              <DataGridMessage className="h-32 text-center text-gray-800">
+                No documents found for this filter.
+              </DataGridMessage>
+            ) : null
+          }
+        />
       </div>
 
-      {displayedDocs.length > 30 && (
+      {totalPages > 1 && (
         <DynamicPagination
           pageSize={entriesPerPage}
           setPageSize={setEntriesPerPage}
