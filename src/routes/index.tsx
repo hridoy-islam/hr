@@ -14,6 +14,7 @@ import Profile from '@/pages/Hr/Profile';
 import Holiday from '@/pages/Hr/Holidays';
 import MyStaff from '@/pages/Hr/MyStaff';
 import Employee from '@/pages/company/Employee';
+import FormerEmployee from '@/pages/company/Employee/formerEmployee';
 import Attendance from '@/pages/Hr/Attendance';
 import PayRoll from '@/pages/company/Payroll';
 import Recruitment from '@/pages/company/Recruitment';
@@ -280,6 +281,7 @@ export default function AppRouter() {
         { path: 'my-staff', element: <MyStaff /> },
 
         { path: 'employee', element: <Employee /> },
+        { path: 'employee/former', element: <FormerEmployee /> },
         { path: 'employee/:eid', element: <EditEmployee /> },
         {
           path: 'employee/:eid/training-details/:tid',

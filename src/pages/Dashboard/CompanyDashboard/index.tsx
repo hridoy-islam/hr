@@ -34,7 +34,7 @@ const CompanyDashboardPage = () => {
   // Consume the Schedule Status Context
   const { status, loading: loadingStats, refetchStatus } = useScheduleStatus();
 
-  // Fetch Total Employees
+  // Fetch total active employees
   useEffect(() => {
     const fetchEmployees = async () => {
       if (!id) return;
@@ -45,6 +45,7 @@ const CompanyDashboardPage = () => {
           params: {
             role: 'employee',
             company: id,
+            status: 'active',
             limit: '1' // Optimization: Only get count metadata
           }
         });
@@ -78,7 +79,7 @@ const CompanyDashboardPage = () => {
   // Card Configuration
   const dashboardCards = [
     {
-      title: 'TOTAL EMPLOYEES',
+      title: 'TOTAL ACTIVE EMPLOYEES',
       main: loadingEmployees ? '...' : totalEmployees,
       sub: 'View All',
       icon: <Users className="h-6 w-6" />,
@@ -270,7 +271,10 @@ const CompanyDashboardPage = () => {
   }
 
   return (
-    <div className="">
+    <div className="space-y-2 bg-white  rounded-lg p-4 shadow-sm md:p-5 lg:p-6 h-screen">
+      <h1 className="text-2xl md:text-3xl font-bold text-black md:pb-3 max-md:mt-14">
+        Welcome back! {user?.name}
+      </h1>
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
         {dashboardCards.map((card, idx) => (
           <div
@@ -279,7 +283,7 @@ const CompanyDashboardPage = () => {
             className={`
               relative transform overflow-hidden rounded-xl bg-gradient-to-br p-4 text-white shadow-md transition-all 
               duration-300 ${card.gradient}
-              ${card.functional ? 'cursor-pointer hover:-translate-y-1 hover:shadow-xl' : 'cursor-default opacity-95'}
+              ${card.functional ? 'cursor-pointer hover:-translate-y-1 ' : 'cursor-default opacity-95'}
             `}
           >
             <div className="relative z-10 flex items-center space-x-4">

@@ -513,9 +513,9 @@ const LeaveDetailsPage: React.FC = () => {
                 <History className="h-4 w-4 text-theme" />
                 Activity Log
               </h2>
-              <span className="rounded-full bg-theme/10 px-2 py-0.5 text-xs font-semibold text-theme">
+              {/* <span className="rounded-full bg-theme/10 px-2 py-0.5 text-xs font-semibold text-theme">
                 {historyCount}
-              </span>
+              </span> */}
             </div>
             <ScrollArea className="h-[300px] lg:h-auto lg:min-h-0 lg:flex-1">
               <div className="px-5 py-4">
