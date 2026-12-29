@@ -46,6 +46,15 @@ const joinList = (items: string[]) =>
 
 const hoursText = (h: number) => `${h} hour${h === 1 ? '' : 's'}`;
 
+// Show the person's name in bold wherever it appears in the text
+const boldName = (text: string, name: string): React.ReactNode =>
+  text.split(name).map((part, i) => (
+    <React.Fragment key={i}>
+      {i > 0 && <strong className="font-bold">{name}</strong>}
+      {part}
+    </React.Fragment>
+  ));
+
 const LeaveHistory: React.FC<Props> = ({ history, showHours }) => {
   if (!history.length) return null;
 
@@ -56,11 +65,19 @@ const LeaveHistory: React.FC<Props> = ({ history, showHours }) => {
         const when = moment(log.createdAt);
         const at = `at ${when.format('h:mm A')} on ${when.format('DD MMM YYYY')}`;
 
-        const sentence = action
-          ? `Leave request ${action} by ${getActorName(log)} ${at}.`
-          : log.message.replace(/\s+at$/, '');
+        const actorName = getActorName(log);
+        const sentence = action ? (
+          <>
+            Leave request {action} by{' '}
+            <strong className="font-bold">{actorName}</strong> {at}.
+          </>
+        ) : (
+          boldName(log.message.replace(/\s+at$/, ''), actorName)
+        );
 
-        const rows = [{ key: `${idx}`, dot: action, text: sentence }];
+        const rows: { key: string; dot: string; text: React.ReactNode }[] = [
+          { key: `${idx}`, dot: action, text: sentence }
+        ];
 
         // An approval gets a follow-up log saying which days (and hours) were
         // approved; the list is newest first, so it goes above the approval line
